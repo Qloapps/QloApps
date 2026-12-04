@@ -196,20 +196,15 @@ ALTER TABLE `PREFIX_feature_product`
 	DROP PRIMARY KEY,
 	ADD PRIMARY KEY (`id_feature`,`id_product`,`id_feature_value`);
 
-INSERT INTO `PREFIX_order_tax_detail`
-	(`id_order`, `id_order_detail`, `id_htl_booking`, `id_service_product_order_detail`, `id_tax`, `unit_amount`, `total_amount`, `date_add`)
-SELECT
-	o.`id_order`, odt.`id_order_detail`,
-	COALESCE(hbd.`id`, 0), COALESCE(spod.`id_service_product_order_detail`, 0),
-	odt.`id_tax`, odt.`unit_amount`, odt.`total_amount`, o.`date_add`
-FROM `PREFIX_order_detail_tax` odt
-INNER JOIN `PREFIX_order_detail` od ON od.`id_order_detail` = odt.`id_order_detail`
-INNER JOIN `PREFIX_orders` o ON o.`id_order` = od.`id_order`
-LEFT JOIN `PREFIX_htl_booking_detail` hbd ON hbd.`id_order_detail` = od.`id_order_detail`
-LEFT JOIN `PREFIX_service_product_order_detail` spod ON spod.`id_order_detail` = od.`id_order_detail`;
+-- order_detail_tax is intentionally kept, not dropped: it's the only permanent, backup/rollback-
+-- window-independent source to recover a pre-upgrade order's original tax rows from, and no other
+-- upgrade step or TaskRunner reads/writes it afterward (grepped CleanDatabase.php - no table-level
+-- cleanup references it). Matches this codebase's own "no data destruction" upgrade-script rule.
 
-DROP TABLE IF EXISTS `PREFIX_order_detail_tax`;
+/* PHP:migrate_order_detail_tax_180(); */;
 
 /* PHP:add_new_tabs_180(); */;
 
 /* PHP:migrate_channel_manager_connector_180(); */;
+
+/* PHP:seed_business_sources_180(); */;

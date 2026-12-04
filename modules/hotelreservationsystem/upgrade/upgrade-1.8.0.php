@@ -36,6 +36,13 @@ class UpgradeHotelreservationSystem180
 {
     private $module;
 
+    /**
+     * @var array<int,int> Maps a duplicate legacy htl_features.id to the surviving id it was
+     * merged into - computed once in migrateFeaturesToAmenities() and reused by
+     * migrateBranchFeaturesToBranchAmenities() so branch associations follow the merge.
+     */
+    private $featureIdRemap = array();
+
     public function __construct($module)
     {
         $this->module = $module;
@@ -44,18 +51,26 @@ class UpgradeHotelreservationSystem180
     public function initUpgrade()
     {
         return $this->updateTables()
+            && $this->addFeatureDisplayColumns()
             && $this->seedBookingStatuses()
             && $this->seedPropertyTypes()
             && $this->backfillHotelPropertyType()
             && $this->installPropertyTypesTab()
             && $this->installRemainingTabs()
+            && $this->registerMissingDashguestcycleHook()
             && $this->migrateFeaturesToAmenities()
             && $this->migrateBranchFeaturesToBranchAmenities()
             && $this->dropMigratedFeatureTables()
+            && $this->migrateTemporaryInactiveRooms()
             && $this->backfillBookingStatusHistory()
             && $this->dropObsoleteColumns()
             && $this->addHeaderImageSettingsLink()
-            && $this->dropDeadDemandTables();
+            && $this->dropDeadDemandTables()
+            && $this->removeDeadAdditionalFacilitiesSettingsLink()
+            && $this->addRoomTypeFeatureDisplayDefaults()
+            && $this->addHeaderAndMiscConfigDefaults()
+            && $this->backfillRoomTypeSellingObject()
+            && $this->seedDefaultHeaderImage();
     }
 
     public function updateTables()
@@ -115,6 +130,7 @@ class UpgradeHotelreservationSystem180
                 `date_add` datetime NOT NULL,
                 `date_upd` datetime NOT NULL,
                 PRIMARY KEY (`id_branch_amenity`),
+                UNIQUE KEY `uniq_hotel_amenity` (`id_hotel`, `amenity_id`),
                 CONSTRAINT `fk_htl_branch_amenity_amenity` FOREIGN KEY (`amenity_id`)
                     REFERENCES `"._DB_PREFIX_."htl_amenity` (`id_amenity`) ON DELETE CASCADE
             ) ENGINE="._MYSQL_ENGINE_." DEFAULT CHARSET=utf8 AUTO_INCREMENT=1;",
@@ -144,6 +160,7 @@ class UpgradeHotelreservationSystem180
                 `id_htl_property_type` int(10) unsigned NOT NULL,
                 `id_lang` int(10) unsigned NOT NULL,
                 `name` varchar(255) NOT NULL,
+                `plural_name` varchar(255) NOT NULL,
                 PRIMARY KEY (`id_htl_property_type`, `id_lang`)
             ) ENGINE="._MYSQL_ENGINE_." DEFAULT CHARSET=utf8;",
 
@@ -314,8 +331,34 @@ class UpgradeHotelreservationSystem180
     }
 
     /**
+     * dashguestcycle is the only module hooking actionAdminDashboardKPIListingModifier
+     * (AdminController::renderKpis()), so on an upgraded site with zero rows on that hook the
+     * Dashboard shows no KPIs at all. The module predates this upgrade and is already
+     * installed, so Module::install() never re-runs to pick up this hook even though the
+     * module's own code already registers it - register it explicitly for an already-installed
+     * instance instead.
+     */
+    public function registerMissingDashguestcycleHook()
+    {
+        $module = Module::getInstanceByName('dashguestcycle');
+        if ($module && Module::isInstalled('dashguestcycle')
+            && !$module->isRegisteredInHook('actionAdminDashboardKPIListingModifier')
+        ) {
+            $module->registerHook('actionAdminDashboardKPIListingModifier');
+        }
+
+        return true;
+    }
+
+    /**
      * htl_features/htl_features_lang -> htl_amenity/htl_amenity_lang.
-     * Same shape (id/parent/position/active/name), plain column copy.
+     * Legacy data can contain multiple htl_features rows with the identical default-language
+     * name (repeated per-branch saves pre-upgrade) - a plain id-keyed copy would carry every
+     * duplicate forward as its own amenity. Dedup by default-language name first, keep the
+     * lowest id as the survivor, and remember the merge in featureIdRemap so
+     * migrateBranchFeaturesToBranchAmenities() points every hotel's association at the
+     * surviving amenity. Legacy htl_features never had a logo/icon concept, so every migrated
+     * row gets an explicit valid default instead of silently inheriting the column defaults.
      */
     public function migrateFeaturesToAmenities()
     {
@@ -323,21 +366,137 @@ class UpgradeHotelreservationSystem180
             return true;
         }
 
+        $idDefaultLang = (int) Configuration::get('PS_LANG_DEFAULT');
+        $defaultLangNames = (array) Db::getInstance()->executeS(
+            'SELECT `id`, `name` FROM `'._DB_PREFIX_.'htl_features_lang`
+            WHERE `id_lang` = '.$idDefaultLang.'
+            ORDER BY `id` ASC'
+        );
+
+        $survivorByName = array();
+        foreach ($defaultLangNames as $row) {
+            $idFeature = (int) $row['id'];
+            if (!isset($survivorByName[$row['name']])) {
+                $survivorByName[$row['name']] = $idFeature;
+            } elseif ($survivorByName[$row['name']] != $idFeature) {
+                $this->featureIdRemap[$idFeature] = $survivorByName[$row['name']];
+            }
+        }
+
+        $allIds = array_map('intval', array_column(
+            (array) Db::getInstance()->executeS('SELECT `id` FROM `'._DB_PREFIX_.'htl_features`'),
+            'id'
+        ));
+        $survivorIds = array_diff($allIds, array_keys($this->featureIdRemap));
+
+        if (!$survivorIds) {
+            return true;
+        }
+
         Db::getInstance()->execute(
             'INSERT IGNORE INTO `'._DB_PREFIX_.'htl_amenity`
-                (`id_amenity`, `id_parent`, `position`, `active`, `date_add`, `date_upd`)
-            SELECT `id`, `parent_feature_id`, `position`, `active`, `date_add`, `date_upd`
-            FROM `'._DB_PREFIX_.'htl_features`'
+                (`id_amenity`, `id_parent`, `position`, `active`, `logo_type`, `logo`, `date_add`, `date_upd`)
+            SELECT `id`, `parent_feature_id`, `position`, `active`, \'icon\', \'icon-check\', `date_add`, `date_upd`
+            FROM `'._DB_PREFIX_.'htl_features`
+            WHERE `id` IN ('.implode(',', $survivorIds).')'
         );
 
         Db::getInstance()->execute(
             'INSERT IGNORE INTO `'._DB_PREFIX_.'htl_amenity_lang`
                 (`id_amenity`, `id_lang`, `name`)
             SELECT `id`, `id_lang`, `name`
-            FROM `'._DB_PREFIX_.'htl_features_lang`'
+            FROM `'._DB_PREFIX_.'htl_features_lang`
+            WHERE `id` IN ('.implode(',', $survivorIds).')'
         );
 
+        $nameToIcon = $this->getDefaultAmenityNameToIconMap();
+        $survivorIdSet = array_flip($survivorIds);
+        $idsByIcon = array();
+        foreach ($defaultLangNames as $row) {
+            $idFeature = (int) $row['id'];
+            if (!isset($survivorIdSet[$idFeature])) {
+                continue;
+            }
+            $icon = $nameToIcon[strtolower(trim($row['name']))] ?? null;
+            if ($icon !== null) {
+                $idsByIcon[$icon][] = $idFeature;
+            }
+        }
+        foreach ($idsByIcon as $icon => $ids) {
+            Db::getInstance()->execute(
+                'UPDATE `'._DB_PREFIX_.'htl_amenity` SET `logo` = \''.pSQL($icon).'\'
+                WHERE `id_amenity` IN ('.implode(',', $ids).')'
+            );
+        }
+
         return true;
+    }
+
+    /**
+     * Mirrors HotelHelper::insertHotelCommonAmenities()'s default amenity -> icon assignments,
+     * keyed by lowercased English name instead of seed position, so a migrated legacy feature
+     * with the same name as a known default amenity gets that same icon.
+     */
+    private function getDefaultAmenityNameToIconMap()
+    {
+        return array(
+            'business center' => 'icon-building',
+            'audio-visual equipment' => 'icon-video-camera',
+            'board room' => 'icon-users',
+            'conference facilities' => 'icon-microphone',
+            'secretarial services' => 'icon-pencil',
+            'fax machine' => 'icon-fax',
+            'internet access' => 'icon-wifi',
+            'internet access free' => 'icon-wifi',
+            'transfer available' => 'icon-bus',
+            'newspaper in lobby' => 'icon-newspaper-o',
+            'shopping drop facility' => 'icon-shopping-cart',
+            'welcome drinks' => 'icon-glass',
+            'casino' => 'icon-diamond',
+            'dance performances(on demand)' => 'icon-music',
+            'karoke' => 'icon-microphone',
+            'mini theatre' => 'icon-film',
+            'power backup' => 'icon-plug',
+            'atm/banking' => 'icon-credit-card',
+            'currency exchange' => 'icon-money',
+            'library' => 'icon-book',
+            'doctor on call' => 'icon-medkit',
+            'party hall' => 'icon-gift',
+            'pets allowed' => 'icon-paw',
+            'kids play zone' => 'icon-child',
+            'fire place available' => 'icon-fire',
+            'room service' => 'icon-bell',
+            'cook service' => 'icon-cutlery',
+            'car rental' => 'icon-car',
+            'grocery' => 'icon-shopping-cart',
+            'medical assistance' => 'icon-hospital-o',
+            'postal services' => 'icon-envelope',
+            'multilingual staff' => 'icon-language',
+            'parking' => 'icon-car',
+            'internet access-surcharge' => 'icon-wifi',
+            'internet / fax (reception area only)' => 'icon-fax',
+            'gardens' => 'icon-tree',
+            'outdoor parking - secured' => 'icon-car',
+            'barbecue areacampfire / bon fire' => 'icon-fire',
+            'childrens park' => 'icon-child',
+            'outdoor parking - non secured' => 'icon-car',
+            'rooftop garden' => 'icon-leaf',
+            'parking (surcharge)' => 'icon-car',
+            'parking facilities available' => 'icon-car',
+            'valet service' => 'icon-key',
+            'health club / gym facility available' => 'icon-heartbeat',
+            'bike on rent' => 'icon-bicycle',
+            'boating' => 'icon-ship',
+            'fun floats' => 'icon-life-ring',
+            'games zone' => 'icon-gamepad',
+            'marina on site' => 'icon-anchor',
+            'nature walk' => 'icon-leaf',
+            'bar / lounge' => 'icon-glass',
+            'multi cuisine restaurant' => 'icon-cutlery',
+            'coffee shop / cafe' => 'icon-coffee',
+            'food facility' => 'icon-cutlery',
+            'vegetarian food / jain food available' => 'icon-leaf',
+        );
     }
 
     /**
@@ -365,6 +524,10 @@ class UpgradeHotelreservationSystem180
             $amenityIds = array_filter(array_map('intval', explode(',', $row['feature_id'])));
 
             foreach ($amenityIds as $idAmenity) {
+                if (isset($this->featureIdRemap[$idAmenity])) {
+                    $idAmenity = $this->featureIdRemap[$idAmenity];
+                }
+
                 Db::getInstance()->execute(
                     'INSERT IGNORE INTO `'._DB_PREFIX_.'htl_branch_amenity`
                         (`id_hotel`, `amenity_id`, `is_featured`, `date_add`, `date_upd`)
@@ -384,6 +547,20 @@ class UpgradeHotelreservationSystem180
     {
         foreach (array('htl_features', 'htl_features_lang', 'htl_branch_features') as $tableName) {
             Db::getInstance()->execute('DROP TABLE IF EXISTS `'._DB_PREFIX_.$tableName.'`');
+        }
+
+        return true;
+    }
+
+
+    public function migrateTemporaryInactiveRooms()
+    {
+        if ($this->columnExists('htl_room_information', 'id_status')) {
+            Db::getInstance()->execute(
+                'UPDATE `'._DB_PREFIX_.'htl_room_information`
+                SET `id_status` = '.(int) HotelRoomInformation::STATUS_ACTIVE.'
+                WHERE `id_status` = 3'
+            );
         }
 
         return true;
@@ -513,9 +690,143 @@ class UpgradeHotelreservationSystem180
         return true;
     }
 
+    public function removeDeadAdditionalFacilitiesSettingsLink()
+    {
+        $idSettingsLink = (int) Db::getInstance()->getValue(
+            'SELECT `id_settings_link` FROM `'._DB_PREFIX_.'htl_settings_link`
+            WHERE `link` LIKE "%AdminRoomTypeGlobalDemand%"'
+        );
+
+        if ($idSettingsLink) {
+            Db::getInstance()->execute(
+                'DELETE FROM `'._DB_PREFIX_.'htl_settings_link_lang` WHERE `id_settings_link` = '.$idSettingsLink
+            );
+            Db::getInstance()->execute(
+                'DELETE FROM `'._DB_PREFIX_.'htl_settings_link` WHERE `id_settings_link` = '.$idSettingsLink
+            );
+        }
+
+        Db::getInstance()->execute(
+            'DELETE FROM `'._DB_PREFIX_.'tab` WHERE `class_name` = "AdminRoomTypeGlobalDemand"'
+        );
+
+        return true;
+    }
+
     private function tableExists($tableName)
     {
         return (bool) Db::getInstance()->executeS('SHOW TABLES LIKE \''._DB_PREFIX_.pSQL($tableName).'\'');
+    }
+
+    public function addRoomTypeFeatureDisplayDefaults()
+    {
+        Configuration::updateValue('WK_MAX_AMENITIES_ROOM_SEARCH', 6);
+        Configuration::updateValue('WK_MAX_FEATURES_ROOM_SEARCH', 4);
+        Configuration::updateValue('WK_MAX_FEATURES_CHECKOUT', 0);
+        Configuration::updateValue('WK_MAX_ROOM_TYPE_FEATURE_VALUES', 2);
+
+        return true;
+    }
+
+    public function addHeaderAndMiscConfigDefaults()
+    {
+        Configuration::updateValue('QLO_HEADER_MEDIA_TYPE', HotelHeaderImage::MEDIA_TYPE_IMAGE);
+        Configuration::updateValue('QLO_HEADER_SLIDER_NAV_TYPE', HotelHeaderImage::NAV_TYPE_ARROWS);
+        Configuration::updateValue('QLO_HEADER_SLIDER_AUTO_PLAY', 1);
+        Configuration::updateValue('QLO_HEADER_SLIDER_INTERVAL', 5000);
+        Configuration::updateValue('QLO_HEADER_SLIDER_ANIM_TYPE', HotelHeaderImage::ANIMATION_TYPE_SLIDE);
+        Configuration::updateValue('QLO_HEADER_CONTENT_ALIGN', HotelHeaderImage::CONTENT_ALIGN_CENTER);
+        Configuration::updateValue('QLO_HEADER_VIDEO_SOURCE_TYPE', '');
+        Configuration::updateValue('QLO_HEADER_VIDEO_NAME', '');
+        Configuration::updateValue('QLO_GLOBAL_MAX_INFANT_AGE', 1);
+
+        return true;
+    }
+
+    public function backfillRoomTypeSellingObject()
+    {
+        Db::getInstance()->execute(
+            'UPDATE `'._DB_PREFIX_.'product` p
+            INNER JOIN `'._DB_PREFIX_.'htl_room_type` hrt ON hrt.id_product = p.id_product
+            SET p.id_selling_object = 1
+            WHERE p.id_selling_object IS NULL OR p.id_selling_object = 0'
+        );
+
+        return true;
+    }
+
+    public function addFeatureDisplayColumns()
+    {
+        if (!$this->columnExists('feature', 'is_featured')) {
+            Db::getInstance()->execute(
+                'ALTER TABLE `'._DB_PREFIX_.'feature`
+                    ADD COLUMN `logo_type` varchar(10) NOT NULL DEFAULT "image",
+                    ADD COLUMN `logo` varchar(255) NOT NULL DEFAULT "",
+                    ADD COLUMN `is_featured` tinyint(1) unsigned NOT NULL DEFAULT "0"'
+            );
+        }
+
+        return true;
+    }
+
+    /**
+     * The new hero-banner image row has nothing to migrate from (legacy WK_TITLE_HEADER_BLOCK/
+     * WK_CONTENT_HEADER_BLOCK were themselves dead, never-displayed install-time placeholders
+     * even in 1.7.0 - confirmed via a full codebase grep, not just a key-existence check). The
+     * client's real "Hotel Name"/"Hotel Tag Line" (WK_HTL_CHAIN_NAME/WK_HTL_TAG_LINE,
+     * AdminHotelGeneralSettingsController's genuinely client-saved fields) are the honest
+     * source for this slide's title/description. Mirrors that controller's own save-time
+     * convention: an empty language falls back to the default language's value, not a blank.
+     */
+    public function seedDefaultHeaderImage()
+    {
+        if ((int) Db::getInstance()->getValue('SELECT COUNT(*) FROM `'._DB_PREFIX_.'htl_header_image`')) {
+            return true;
+        }
+
+        HotelHeaderImage::createMediaDirectory();
+        $defaultImgSrc = _PS_IMG_DIR_.'hotel_header_image.jpg';
+        $defaultImgDest = 'default_hotel_header_image.jpg';
+        $mediaDir = _PS_IMG_DIR_.'hotel_header_media/';
+        if (file_exists($defaultImgSrc) && !file_exists($mediaDir.$defaultImgDest)) {
+            @copy($defaultImgSrc, $mediaDir.$defaultImgDest);
+        }
+        if (!file_exists($mediaDir.$defaultImgDest)) {
+            return true;
+        }
+
+        Db::getInstance()->execute(
+            'INSERT INTO `'._DB_PREFIX_.'htl_header_image`
+            (`name`, `position`, `active`, `date_add`, `date_upd`)
+            VALUES (\''.pSQL($defaultImgDest).'\', 0, 1, NOW(), NOW())'
+        );
+        $newId = (int) Db::getInstance()->Insert_ID();
+        if (!$newId) {
+            return true;
+        }
+
+        $defaultLangId = (int) Configuration::get('PS_LANG_DEFAULT');
+        $defaultTitle = trim((string) Configuration::get('WK_HTL_CHAIN_NAME', $defaultLangId));
+        $defaultDesc = trim((string) Configuration::get('WK_HTL_TAG_LINE', $defaultLangId));
+
+        foreach (Language::getLanguages(false) as $lang) {
+            $title = trim((string) Configuration::get('WK_HTL_CHAIN_NAME', (int) $lang['id_lang']));
+            $description = trim((string) Configuration::get('WK_HTL_TAG_LINE', (int) $lang['id_lang']));
+            if ($title === '') {
+                $title = $defaultTitle;
+            }
+            if ($description === '') {
+                $description = $defaultDesc;
+            }
+
+            Db::getInstance()->execute(
+                'INSERT INTO `'._DB_PREFIX_.'htl_header_image_lang`
+                (`id_header_image`, `id_lang`, `title`, `description`)
+                VALUES ('.$newId.', '.(int) $lang['id_lang'].', \''.pSQL($title).'\', \''.pSQL($description).'\')'
+            );
+        }
+
+        return true;
     }
 
     private function columnExists($tableName, $columnName)

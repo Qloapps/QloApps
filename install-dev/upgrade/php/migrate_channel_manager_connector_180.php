@@ -43,5 +43,57 @@ function migrate_channel_manager_connector_180()
         Db::getInstance()->execute('DELETE FROM `'._DB_PREFIX_.'module_shop` WHERE `id_module` = '.$idOldModule);
     }
 
+    $oldTabClassNames = array(
+        'AdminQloappsChannelManager',
+        'AdminQcmcPmsConnection',
+        'AdminQcmcChannels',
+        'AdminQcmcPriceInventory',
+        'AdminQcmcConfiguration',
+        'AdminQcmcHotelMapping',
+        'AdminQcmcRatePlan',
+    );
+    $idOldTabs = array();
+    foreach ($oldTabClassNames as $oldTabClassName) {
+        $idOldTab = (int) Db::getInstance()->getValue(
+            'SELECT `id_tab` FROM `'._DB_PREFIX_.'tab` WHERE `class_name` = \''.pSQL($oldTabClassName).'\''
+        );
+        if ($idOldTab) {
+            $idOldTabs[] = $idOldTab;
+        }
+    }
+    if ($idOldTabs) {
+        Db::getInstance()->execute('DELETE FROM `'._DB_PREFIX_.'tab` WHERE `id_tab` IN ('.implode(', ', $idOldTabs).')');
+        Db::getInstance()->execute('DELETE FROM `'._DB_PREFIX_.'tab_lang` WHERE `id_tab` IN ('.implode(', ', $idOldTabs).')');
+    }
+
+    $oldControllerFiles = array(
+        'AdminQcmcPmsConnectionController.php',
+        'AdminQcmcChannelsController.php',
+        'AdminQcmcPriceInventoryController.php',
+        'AdminQcmcConfigurationController.php',
+        'AdminQcmcHotelMappingController.php',
+        'AdminQcmcRatePlanController.php',
+    );
+    foreach ($oldControllerFiles as $oldControllerFile) {
+        $oldControllerFilePath = _PS_MODULE_DIR_.'qlocmconnector/controllers/admin/'.$oldControllerFile;
+        if (file_exists($oldControllerFilePath)) {
+            unlink($oldControllerFilePath);
+        }
+    }
+
+    $idQlocmconnector = (int) Db::getInstance()->getValue(
+        'SELECT `id_module` FROM `'._DB_PREFIX_.'module` WHERE `name` = \'qlocmconnector\''
+    );
+    if ($idQlocmconnector) {
+        $idHook = (int) Db::getInstance()->getValue(
+            'SELECT `id_hook` FROM `'._DB_PREFIX_.'hook` WHERE `name` = \'displayAdminProductsExtra\''
+        );
+        if ($idHook) {
+            Db::getInstance()->execute(
+                'DELETE FROM `'._DB_PREFIX_.'hook_module` WHERE `id_module` = '.$idQlocmconnector.' AND `id_hook` = '.$idHook
+            );
+        }
+    }
+
     return true;
 }

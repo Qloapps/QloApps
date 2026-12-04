@@ -44,6 +44,12 @@ function add_new_tabs_180()
             'name' => 'Guest Registration Card',
             'id_parent' => (int) Tab::getIdFromClassName('AdminParentOrders'),
         ),
+        array(
+            'className' => 'AdminRoomStatuses',
+            'name' => 'Room Statuses',
+            'id_parent' => (int) Tab::getIdFromClassName('AdminParentOrders'),
+            'module' => 'hotelreservationsystem',
+        ),
     );
 
     foreach ($tabs as $tab) {
@@ -55,6 +61,7 @@ function add_new_tabs_180()
         $objTab->active = 1;
         $objTab->class_name = $tab['className'];
         $objTab->id_parent = $tab['id_parent'];
+        $objTab->module = isset($tab['module']) ? $tab['module'] : '';
         $objTab->name = array();
 
         foreach (Language::getLanguages(true) as $lang) {
