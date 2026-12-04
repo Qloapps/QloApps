@@ -74,6 +74,10 @@ The system compatibility will also be checked by the system with installation an
 docker pull webkul/qloapps_docker
 ~~~
 
+**3.** Or you can deploy QloApps on your own server with Appdonia:
+
+[![Deploy on Appdonia](https://appdonia.com/images/badges/deploy-on-appdonia.svg)](https://appdonia.com/self-host/qloapps)
+
 ### License
 
 QloApps Core is licensed under OSL-3.0 and Modules authored by Webkul have their applicable license, LICENSE.md, kept inside their root directories, while other modules are licensed under AFL-3.0.
