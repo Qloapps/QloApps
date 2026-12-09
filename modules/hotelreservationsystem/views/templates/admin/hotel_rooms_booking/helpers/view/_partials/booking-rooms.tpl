@@ -16,10 +16,10 @@
                         </div>
                     </div>
                     <ul class="nav nav-tabs">
-                        <li class="active"><a href="#avail_room_data_{$book_k|escape:'htmlall':'UTF-8'}" data-toggle="tab">{l s='Available Rooms' mod='hotelreservationsystem'}</a></li>
+                        <li class="active"><a href="#avail_room_data_{$book_k|escape:'htmlall':'UTF-8'}" data-toggle="tab">{l s='Available %s' sprintf=$book_v['selling_object_plural_name'] mod='hotelreservationsystem'}</a></li>
                         <li><a href="#part_room_data_{$book_k|escape:'htmlall':'UTF-8'}" data-toggle="tab">{l s='Partially Available' mod='hotelreservationsystem'}</a></li>
-                        <li><a href="#book_room_data_{$book_k|escape:'htmlall':'UTF-8'}" data-toggle="tab">{l s='Booked Rooms' mod='hotelreservationsystem'}</a></li>
-                        <li><a href="#unavail_room_data_{$book_k|escape:'htmlall':'UTF-8'}" data-toggle="tab">{l s='Unavailable Rooms' mod='hotelreservationsystem'}</a></li>
+                        <li><a href="#book_room_data_{$book_k|escape:'htmlall':'UTF-8'}" data-toggle="tab">{l s='Booked %s' sprintf=$book_v['selling_object_plural_name'] mod='hotelreservationsystem'}</a></li>
+                        <li><a href="#unavail_room_data_{$book_k|escape:'htmlall':'UTF-8'}" data-toggle="tab">{l s='Unavailable %s' sprintf=$book_v['selling_object_plural_name'] mod='hotelreservationsystem'}</a></li>
                     </ul>
                     <div class="tab-content panel">
                         <div id="avail_room_data_{$book_k|escape:'htmlall':'UTF-8'}" class="tab-pane active">
@@ -27,20 +27,27 @@
                                 <table class="table">
                                     <thead>
                                         <tr>
-                                            <th><span class="title_box">{l s='Room No.' mod='hotelreservationsystem'}</span></th>
+                                            <th><span class="title_box">{l s='%s No.' sprintf=$book_v['selling_object_name'] mod='hotelreservationsystem'}</span></th>
                                             <th><span class="title_box">{l s='Duration' mod='hotelreservationsystem'}</span></th>
                                             <th><span class="title_box">{l s='Message' mod='hotelreservationsystem'}</span></th>
                                             <th><span class="title_box">{l s='Allotment Type' mod='hotelreservationsystem'}</span></th>
                                             {if $occupancy_required_for_booking}
                                                 <th class="fixed-width-xxl"><span class="title_box">{l s='Guests' mod='hotelreservationsystem'}</span></th>
                                             {/if}
+                                            {if isset($can_add_booking_carts) && $can_add_booking_carts}
                                             <th><span class="title_box">{l s='Action' mod='hotelreservationsystem'}</span></th>
+                                            {/if}
                                         </tr>
                                     </thead>
                                     <tbody>
                                         {foreach from=$book_v['data']['available'] key=avai_k item=avai_v}
                                             <tr>
-                                                <td>{$avai_v['room_num']|escape:'htmlall':'UTF-8'} {hook h='displayRoomNumAfter' data=$avai_v type='available'}</td>
+                                                <td>{$avai_v['room_num']|escape:'htmlall':'UTF-8'}
+                                                {if isset($htl_connected_rooms[$avai_v['id_room']]) && $htl_connected_rooms[$avai_v['id_room']]|@count > 0}
+                                                    {include file="controllers/products/connected-rooms.tpl" htl_connected_rooms=$htl_connected_rooms[$avai_v['id_room']]}
+                                                {/if}
+
+                                                {hook h='displayRoomNumAfter' data=$avai_v type='available'}</td>
                                                 {assign var="is_full_date" value=($show_full_date && ($date_from|date_format:'%D' == $date_to|date_format:'%D'))}
                                                 <td>{dateFormat date=$date_from full=$is_full_date} - {dateFormat date=$date_to full=$is_full_date}</td>
                                                 <td>{$avai_v['room_comment']|escape:'htmlall':'UTF-8'}</td>
@@ -59,13 +66,13 @@
                                                             <button class="btn btn-default btn-left btn-block booking_guest_occupancy input-occupancy" type="button">
                                                                 <span>{l s='Select occupancy' mod='hotelreservationsystem'}</span>
                                                             </button>
-                                                            <div class="dropdown-menu booking_occupancy_wrapper well well-sm">
+                                                            <div class="dropdown-menu booking_occupancy_wrapper well well-sm" data-attribute_types="{$book_v['selling_object_plural_name']}" data-attribute_type="{$book_v['selling_object_name']}">
                                                                 <input type="hidden" class="max_adults" value="{if isset($book_v)}{$book_v['max_adults']|escape:'html':'UTF-8'}{/if}">
                                                                 <input type="hidden" class="max_children" value="{if isset($book_v)}{$book_v['max_children']|escape:'html':'UTF-8'}{/if}">
                                                                 <input type="hidden" class="max_guests" value="{if isset($book_v)}{$book_v['max_guests']|escape:'html':'UTF-8'}{/if}">
                                                                 <div class="booking_occupancy_inner row">
                                                                     <div class="occupancy_info_block col-sm-12" occ_block_index="0">
-                                                                        <div class="occupancy_info_head col-sm-12"><label class="room_num_wrapper">{l s='Room - 1' mod='hotelreservationsystem'}</label></div>
+                                                                        <div class="occupancy_info_head col-sm-12"><label class="room_num_wrapper">{l s='%s - 1' sprintf=$book_v['selling_object_name'] mod='hotelreservationsystem'}</label></div>
                                                                         <div class="col-sm-12">
                                                                             <div class="row">
                                                                                 <div class="form-group col-xs-6 occupancy_count_block">
@@ -100,7 +107,9 @@
                                                     </td>
                                                 {/if}
                                                 <td>
+                                                    {if isset($can_add_booking_carts) && $can_add_booking_carts}
                                                     <button type="button" data-id-cart="" data-id-cart-book-data="" data-id-product="{$avai_v['id_product']|escape:'htmlall':'UTF-8'}" data-id-room="{$avai_v['id_room']|escape:'htmlall':'UTF-8'}" data-id-hotel="{$avai_v['id_hotel']}" data-date-from="{$date_from|escape:'htmlall':'UTF-8'}" data-date-to ="{$date_to|escape:'htmlall':'UTF-8'}" class="btn btn-primary avai_add_cart">{l s='Add To Cart' mod='hotelreservationsystem'}</button>
+                                                    {/if}
                                                 </td>
                                             </tr>
                                         {/foreach}
@@ -114,12 +123,12 @@
                                     <thead>
                                         <tr>
                                             <th><span class="title_box">{l s='Duration' mod='hotelreservationsystem'}</span></th>
-                                            <th><span class="title_box">{l s='Room No.' mod='hotelreservationsystem'}</span></th>
+                                            <th><span class="title_box">{l s='%s No.' sprintf=$book_v['selling_object_name'] mod='hotelreservationsystem'}</span></th>
                                             <th><span class="title_box">{l s='Allotment Type' mod='hotelreservationsystem'}</span></th>
                                             {if $occupancy_required_for_booking}
                                                 <th class="fixed-width-xxl"><span class="title_box">{l s='Guests' mod='hotelreservationsystem'}</span></th>
                                             {/if}
-                                            <th><span class="title_box">{l s='Action' mod='hotelreservationsystem'}</span></th>
+                                            {if isset($can_add_booking_carts) && $can_add_booking_carts}<th><span class="title_box">{l s='Action' mod='hotelreservationsystem'}</span></th>{/if}
                                         </tr>
                                     </thead>
                                     <tbody>
@@ -132,7 +141,11 @@
                                                             <p>{dateFormat date=$part_v['date_from'] full=$is_full_date} - {dateFormat date=$part_v['date_to'] full=$is_full_date}</p>
                                                         </td>
                                                     {/if}
-                                                    <td >{$sub_part_v['room_num']|escape:'htmlall':'UTF-8'} {hook h='displayRoomNumAfter' data=$sub_part_v type='partially_available'}</td>
+                                                    <td >{$sub_part_v['room_num']|escape:'htmlall':'UTF-8'}
+                                                    {if isset($htl_connected_rooms[$sub_part_v['id_room']]) && $htl_connected_rooms[$sub_part_v['id_room']]|@count > 0}
+                                                        {include file="controllers/products/connected-rooms.tpl" htl_connected_rooms=$htl_connected_rooms[$sub_part_v['id_room']]}
+                                                    {/if}
+                                                    {hook h='displayRoomNumAfter' data=$sub_part_v type='partially_available'}</td>
                                                     <td>
                                                         {foreach $allotment_types as $allotment_type}
                                                             <label class="control-label">
@@ -148,7 +161,7 @@
                                                                 <button class="btn btn-default btn-left btn-block booking_guest_occupancy input-occupancy" type="button">
                                                                     <span>{l s='Select occupancy' mod='hotelreservationsystem'}</span>
                                                                 </button>
-                                                                <div class="dropdown-menu booking_occupancy_wrapper well well-sm">
+                                                                <div class="dropdown-menu booking_occupancy_wrapper well well-sm" data-attribute_types="{$book_v['selling_object_plural_name']}" data-attribute_type="{$book_v['selling_object_name']}">
                                                                     <input type="hidden" class="max_adults" value="{if isset($book_v)}{$book_v['max_adults']|escape:'html':'UTF-8'}{/if}">
                                                                     <input type="hidden" class="max_children" value="{if isset($book_v)}{$book_v['max_children']|escape:'html':'UTF-8'}{/if}">
                                                                     <input type="hidden" class="max_guests" value="{if isset($book_v)}{$book_v['max_guests']|escape:'html':'UTF-8'}{/if}">
@@ -203,7 +216,7 @@
                                 <table class="table">
                                     <thead>
                                         <tr>
-                                            <th><span class="title_box">{l s='Room No.' mod='hotelreservationsystem'}</span></th>
+                                            <th><span class="title_box">{l s='%s No.' sprintf=$book_v['selling_object_name'] mod='hotelreservationsystem'}</span></th>
                                             <th><span class="title_box">{l s='Duration' mod='hotelreservationsystem'}</span></th>
                                             <th><span class="title_box">{l s='Order' mod='hotelreservationsystem'}</span></th>
                                             <th><span class="title_box">{l s='Message' mod='hotelreservationsystem'}</span></th>
@@ -217,7 +230,11 @@
                                                 <tr>
                                                     {assign var="is_full_date" value=($show_full_date && ($rm_dtl_v['date_from']|date_format:'%D' == $rm_dtl_v['date_to']|date_format:'%D'))}
                                                     {if $rm_dtl_v@first}
-                                                        <td rowspan="{$booked_v['detail']|count}">{$booked_v['room_num']|escape:'htmlall':'UTF-8'} {hook h='displayRoomNumAfter' data=$booked_v key=$rm_dtl_k type='booked'}</td>
+                                                        <td rowspan="{$booked_v['detail']|count}">{$booked_v['room_num']|escape:'htmlall':'UTF-8'}
+                                                        {if isset($htl_connected_rooms[$booked_v['id_room']]) && $htl_connected_rooms[$booked_v['id_room']]|@count > 0}
+                                                            {include file="controllers/products/connected-rooms.tpl" htl_connected_rooms=$htl_connected_rooms[$booked_v['id_room']]}
+                                                        {/if}
+                                                        {hook h='displayRoomNumAfter' data=$booked_v key=$rm_dtl_k type='booked'}</td>
                                                     {/if}
                                                     <td>{dateFormat date=$rm_dtl_v['date_from'] full=$is_full_date} - {dateFormat date=$rm_dtl_v['date_to'] full=$is_full_date}</td>
                                                     <td><a href="{$link->getAdminLink('AdminOrders')}&id_order={$rm_dtl_v['id_order']|intval}&vieworder" target="_blank">#{$rm_dtl_v['id_order']}</a></td>
@@ -246,9 +263,9 @@
                                 <table class="table">
                                     <thead>
                                         <tr>
-                                            <th><span class="title_box">{l s='Room No.' mod='hotelreservationsystem'}</span></th>
+                                            <th><span class="title_box">{l s='%s No.' sprintf=$book_v['selling_object_name'] mod='hotelreservationsystem'}</span></th>
                                             <th><span class="title_box">{l s='Status' mod='hotelreservationsystem'}</span></th>
-                                            <th><span class="title_box">{l s='Duration' mod='hotelreservationsystem'}</span></th>
+                                            <th><span class="title_box">{l s='Disable date duration' mod='hotelreservationsystem'}</span></th>
                                             <th><span class="title_box">{l s='Message' mod='hotelreservationsystem'}</span></th>
                                         </tr>
                                     </thead>
@@ -257,7 +274,11 @@
                                             {foreach from=$unavai_v['detail'] key=rm_dtl_k item=unavail_dtl_v}
                                                 <tr>
                                                     {if $unavail_dtl_v@first}
-                                                        <td rowspan="{$unavai_v['detail']|count}">{$unavai_v['room_num']|escape:'htmlall':'UTF-8'}</td>
+                                                        <td rowspan="{$unavai_v['detail']|count}">{$unavai_v['room_num']|escape:'htmlall':'UTF-8'}
+                                                        {if isset($htl_connected_rooms[$unavai_v['id_room']]) && $htl_connected_rooms[$unavai_v['id_room']]|@count > 0}
+                                                            {include file="controllers/products/connected-rooms.tpl" htl_connected_rooms=$htl_connected_rooms[$unavai_v['id_room']]}
+                                                        {/if}
+                                                        </td>
                                                     {/if}
                                                     <td>{HotelRoomInformation::getRoomStatusTitle($unavail_dtl_v['id_status'])|escape:'htmlall':'UTF-8'}</td>
                                                     <td>

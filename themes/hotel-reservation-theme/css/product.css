@@ -44,7 +44,9 @@ a.fancybox-nav {
   .pb-left-column #image-block img {
     background: #fbfbfb;
     border-radius: 4px;
-    width: 100%; }
+    width: 100%;
+    min-height: 420px;
+    object-fit: cover; }
   .pb-left-column #image-block #view_full_size .span_link {
     position: absolute;
     bottom: 20px;
@@ -1282,7 +1284,23 @@ Quick View Styles
   background: #FFFFFF;}
 .room_info_content span.col-sm-4 {
   margin-bottom: 5px;}
-
+.room_info_content.row {
+  line-height: 30px;}
+.room_info_content.row .col-sm-4 {
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  gap: 5px;}
+.room_info_content.row .col-sm-4 .amenity-name {
+  white-space: nowrap;
+  overflow: hidden;}
+.room_feature_group .room_info_heading {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  margin-bottom: 3px;}
+.room_info_heading i {
+  font-size: 16px;}
 .product_wrapper .form-control {
   background-color: transparent!important;
   border: 1px solid #999999;
@@ -1318,12 +1336,12 @@ Quick View Styles
 @media (min-width: 768px) and (max-width: 1199px) {
   .num_avail_rooms_alert {
     float: left!important;}
-  .booking_room_fields .form-group {
+  .booking_room_fields .form-group:not(.occupancy_count_block) {
     width: 100%;}}
 @media (max-width: 450px) {
   .num_avail_rooms_alert {
     float: left!important;}
-  .booking_room_fields .form-group {
+  .booking_room_fields .form-group:not(.occupancy_count_block) {
     width: 100%;}}
 
 /* booking form loading */
@@ -1352,8 +1370,8 @@ Quick View Styles
 #booking_action_loader.active {
   display: block;
 }
-/* room type extra demands container */
-.room_demands_container_overlay {
+/* room type extra service container */
+.room_service_container_overlay {
   display: none;
   position: absolute;
   left: 0;
@@ -1392,15 +1410,15 @@ Quick View Styles
   top: 0;
 }
 
-.room_demands_container .room_demand_block {
+.room_service_container .room_service_block {
   margin-bottom: 15px;
   color: #333;
   font-size: 14px;
 }
-.room_demands_container .checkbox {
+.room_service_container .checkbox {
   margin-top: 2px;
 }
-.room_demands_container label {
+.room_service_container label {
   opacity: 0.5;
   margin-bottom: 15px;
   text-transform: uppercase;
@@ -1415,7 +1433,7 @@ Quick View Styles
 .price_desc_block .total_price_block {
   color: #333;
 }
-.price_desc_block .extra_demands_price_block {
+.price_desc_block .extra_services_price_block {
   color: #299DFF;
 }
 .price_desc_block .plus-sign {
@@ -1423,22 +1441,29 @@ Quick View Styles
   color: #505050;
 }
 
+/* featured amenities (room type + hotel) */
+.featured_amenities .featured_amenity {
+  display: inline-block;
+  margin: 0 20px 8px 0;
+}
+.featured_amenities .featured_amenity img {
+  max-height: 20px;
+  max-width: 20px;
+}
+
+/* font icons use the same color as the amenity/feature jpg images */
+.featured_amenities .featured_amenity i,
+.info_margin_div .col-sm-4 > i,
+.room_info_heading i {
+  color: #555555;
+}
+/* end */
+
 /* service popup design */
-.price_desc_block .services-info {
-  cursor: pointer;
-}
-.ui-tooltip.services-tootip {
-  box-shadow: 0 2px 6px 0 rgb(0 0 0 / 20%);
-  background: #FFFFFF;
-  border: unset;
-  color: #333;
-  /* min-width: 300px; */
-  padding: 9px 15px;
-  max-height: 310px;
-  overflow-y: auto;
-}
 .services-info-tooltip-cont {
   min-width: 240px;
+  max-height: 310px;
+  overflow-y: auto;
 }
 .extra-service-panel + .extra-service-panel {
   margin-top: 15px;
@@ -1463,55 +1488,64 @@ Quick View Styles
   flex-wrap: wrap;
   justify-content: space-between;
 }
+.extra-service-panel .services-list .services-list-row {
+  align-items: center;
+}
+.extra-service-panel .services-list .services-list-row .service-price-action {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 10px;
+}
+.extra-service-panel .services-list .services-list-row .service-price-action p {
+  margin: 0;
+}
 .extra-service-panel .summary-row .service_price {
   font-weight: 700;
 }
 /* end */
 
 
-/* extra demands Css */
-#rooms_extra_demands {
+/* extra services Css */
+#rooms_extra_services {
   position: relative;
   font-size: 16px;}
-.room_extra_demands .open_rooms_extra_demands {
+.rooms_extra_services .open_rooms_extra_services {
 	font-size:12px;
 	font-weight: 600;
 	color: #0000FF;}
-#rooms_extra_demands .demand_header {
+#rooms_extra_services .additional_service_header {
 	padding-bottom: 15px;}
-#rooms_extra_demands .room_demand_detail .demand_detail_price_block {
-	font-size: 14px;
-	margin-bottom: 15px;}
-#rooms_extra_demands .rooms_extra_demands_head {
+#rooms_extra_services .rooms_extra_services_head {
 	margin-bottom: 18px;}
-#rooms_extra_demands .card {
+#rooms_extra_services .card {
 	padding-bottom: 0px;}
-#rooms_extra_demands .room_demand_block {
+#rooms_extra_services .room_service_block {
 	margin-bottom: 15px;
 	color: #333;
 	font-size: 14px;}
-#rooms_extra_demands .checkbox {
+#rooms_extra_services .checkbox {
 	margin-top: 3px;}
-#rooms_extra_demands label {
+#rooms_extra_services label {
 	opacity: 0.5;
 	margin-bottom: 15px;
 	text-transform: uppercase;}
 
 /* fancybox accordian css */
-/* #rooms_extra_demands .accordion, #rooms_extra_demands .accordion * {
+/* #rooms_extra_services .accordion, #rooms_extra_services .accordion * {
 	-webkit-box-sizing:border-box;
 	-moz-box-sizing:border-box;
 	box-sizing:border-box;}
-#rooms_extra_demands .accordion {
+#rooms_extra_services .accordion {
 	overflow:hidden;
 	border-bottom: 1px solid #CCCCCC;}
-#rooms_extra_demands .accordion-section-title {
+#rooms_extra_services .accordion-section-title {
 	width:100%;
 	display:inline-block;
 	transition:all linear 0.15s;
 	color:#252525 !important;
 	text-decoration:none !important;}
-#rooms_extra_demands .accordion-section-content {
+#rooms_extra_services .accordion-section-content {
 	display:none;
 	border-top: 1px solid #eee;
 	padding-top: 15px;} */
@@ -1587,6 +1621,28 @@ ul.service-product-nav > li:hover {
 
 .service-product-element .service-product-actions {
   display: flex;
+  margin-left: auto;
+}
+@media (max-width: 575px) {
+  .service-product-element .service-product-actions {
+    width: 100%;
+    margin-top: 8px;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    row-gap: 8px;
+  }
+  .service-product-element .service-product-actions .qty_container {
+    flex: 0 0 auto;
+  }
+}
+@media (max-width: 370px) {
+  .service-product-element .service-product-actions .qty_container {
+    margin-right: 4px;
+  }
+  .service-product-element .service-product-actions .qty_container .qty_count {
+    padding-left: 10px;
+    padding-right: 10px;
+  }
 }
 
 .service-product-element .qty_container > * {
@@ -1770,4 +1826,33 @@ ul.service-product-nav > li:hover {
   #hotel_rating {
     display: block;
   }
+}
+
+/* mobile and tablet: show the booking form right after the images, before the service products */
+@media (max-width: 991px) {
+  .primary_block {
+    display: flex;
+    flex-direction: column;
+  }
+  .primary_block:before,
+  .primary_block:after {
+    display: none;
+  }
+  .primary_block .pb-left-column,
+  .primary_block .pb-right-column {
+    display: contents;
+  }
+
+  .primary_block .booking-form {
+    margin-bottom: 20px;
+  }
+  /* the column wrappers are gone, so give the sections their side gutter back */
+  .primary_block .room_type_img_containter,
+  .primary_block .booking-form,
+  .primary_block #service_products_cont,
+  .primary_block .product_info_containter {
+    margin-left: 15px;
+    margin-right: 15px;
+  }
+
 }

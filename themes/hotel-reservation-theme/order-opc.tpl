@@ -62,7 +62,7 @@
 															<div class="card-header" id="shopping-cart-summary-head">
 																{block name='order_opc_rooms_summary_heading'}
 																	<h5 class="accordion-header" data-toggle="collapse" data-target="#collapse-shopping-cart" aria-expanded="true" aria-controls="collapse-shopping-cart">
-																		<span>{l s='Rooms & Price Summary'}</span>
+																		<span>{l s='Summary'}</span>
 																		<i class="icon-angle-left pull-right accordion-left-arrow {if $step->step_is_current}hidden{/if}"></i>
 																	</h5>
 																{/block}
@@ -177,6 +177,7 @@
 																						{/if}
 																					</div>
 																				{/block}
+																				{hook h='displayCheckoutGuestDetailsAfter'}
 
 																				{* proceed only if no order restrict errors are there *}
 																				{if !$orderRestrictErr}
@@ -226,7 +227,7 @@
 															{include file="$tpl_dir./order-carrier.tpl"}
 															<!-- END Carrier -->
 														</div> *}
-														<div class="card">
+														<div class="card" id="order-payment-block">
 															<div class="card-header" id="order-payment-head">
 																{block name='order_opc_payment_heading'}
 																	<h5 class="accordion-header" data-toggle="collapse" data-target="#collapse-order-payment" aria-expanded="true" aria-controls="collapse-order-payment">
@@ -392,9 +393,11 @@
 								{addJsDefL name=titleDelivery}{$smarty.capture.default|@addcslashes:'\''}{/addJsDefL}
 								{capture}<a class="button button-small btn btn-default" href="{$smarty.capture.addressUrlAdd}" title="{l s='Update' js=1}"><span>{l s='Update' js=1}<i class="icon-chevron-right right"></i></span></a>{/capture}
 								{addJsDefL name=liUpdate}{$smarty.capture.default|@addcslashes:'\''}{/addJsDefL}
-								{addJsDefL name=txtExtraDemandSucc}{l s='Updated Successfully' js=1}{/addJsDefL}
+								{addJsDefL name=txtExtraServiceSucc}{l s='Updated Successfully' js=1}{/addJsDefL}
 								{addJsDefL name=txtMaxQuantityAdded}{l s='Maximum quantity of service added' js=1}{/addJsDefL}
 								{addJsDefL name=txtExtraDemandErr}{l s='Some error occurred while updating demands' js=1}{/addJsDefL}
+								{addJsDefL name=freeShippingTranslation}{l s='Free shipping!' mod='blockcart' js=1}{/addJsDefL}
+
 							{/strip}
 						{/block}
 					{/if}

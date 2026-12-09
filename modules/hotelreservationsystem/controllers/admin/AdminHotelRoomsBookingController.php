@@ -31,6 +31,8 @@ class AdminHotelRoomsBookingController extends ModuleAdminController
     protected $date_to;
     protected $booking_product;
     protected $occupancy;
+    protected $eventColors;
+
     public function __construct()
     {
         $this->table = 'htl_booking_detail';
@@ -43,6 +45,13 @@ class AdminHotelRoomsBookingController extends ModuleAdminController
 
         $this->_conf[52] = $this->l('Room in the booking is successfully reallocated');
         $this->_conf[53] = $this->l('Room in the booking is successfully swapped');
+
+        $this->eventColors = array(
+            'available' => array('event' => '#7EC77B', 'cell' => '#D9EFD8'),
+            'partially_available' => array('event' => '#FFC224', 'cell' => '#FFF3CD'),
+            'booked' => array('event' => '#00AFF0', 'cell' => '#C3E1FB'),
+            'unavailable' => array('event' => '#FF3838', 'cell' => '#FFC4C4'),
+        );
     }
 
     public function init()
@@ -110,8 +119,8 @@ class AdminHotelRoomsBookingController extends ModuleAdminController
         $hotelBranchesInfo = HotelBranchInformation::filterDataByHotelAccess($hotelBranchesInfo, $this->context->employee->id_profile, 'id');
 
         if ($hotelBranchesInfo) {
-            if (Tools::getValue('date_from')) {
-                $date_from = Tools::getValue('date_from');
+            if (Tools::getValue('date_from') && Validate::isDate(Tools::getValue('date_from'))) {
+                $date_from = date('Y-m-d', strtotime(Tools::getValue('date_from')));
             } else {
                 $date_from = date('Y-m-d');
             }
@@ -125,17 +134,20 @@ class AdminHotelRoomsBookingController extends ModuleAdminController
                     $date_from = date('Y-m-d');
                 }
             }
-            if (Tools::getValue('date_to')) {
-                $date_to = Tools::getValue('date_to');
-            } else {
+            if (!Validate::isDate($date_from)) {
+                $date_from = date('Y-m-d');
+            }
+            $date_to = Tools::getValue('date_to');
+            if (!$date_to || !Validate::isDate($date_to)) {
                 $date_to = date('Y-m-d');
-                if (strtotime($date_from) >= strtotime($date_to)) {
-                    $date_to = date('Y-m-d', strtotime('+1 day', strtotime($date_to)));
-                }
+            }
+            // Check-out date must always be after check-in date
+            if (strtotime($date_from) >= strtotime($date_to)) {
+                $date_to = date('Y-m-d', strtotime('+1 day', strtotime($date_from)));
             }
 
             if (Tools::getValue('id_hotel')) {
-                $id_hotel = Tools::getValue('id_hotel');
+                $id_hotel = (int) Tools::getValue('id_hotel');
             } else {
                 if ($htl_info = $objHotelBranchInformation->hotelBranchesInfo(false, 1)) {
                     // filter hotels as per accessed hotels
@@ -151,7 +163,7 @@ class AdminHotelRoomsBookingController extends ModuleAdminController
             }
 
             if (Tools::getValue('id_room_type')) {
-                $id_room_type = Tools::getValue('id_room_type');
+                $id_room_type = (int) Tools::getValue('id_room_type');
             } else {
                 $id_room_type = 0;
             }
@@ -159,9 +171,16 @@ class AdminHotelRoomsBookingController extends ModuleAdminController
             $occupancy = Tools::getValue('occupancy');
             if (!Validate::isOccupancy($occupancy)) {
                 $occupancy = array();
+            } else {
+                foreach ($occupancy as &$roomOccupancy) {
+                    if (is_array($roomOccupancy) && !isset($roomOccupancy['children'])) {
+                        $roomOccupancy['children'] = 0;
+                    }
+                }
+                unset($roomOccupancy);
             }
 
-            $this->id_cart = (int) $this->context->cart->id;
+            $this->id_cart =(int) $this->context->cart->id;
             $this->id_guest = (int) $this->context->cookie->id_guest;
             $this->id_hotel = $id_hotel;
             $this->id_room_type = $id_room_type;
@@ -225,7 +244,7 @@ class AdminHotelRoomsBookingController extends ModuleAdminController
                     if ($objBookingDetail->reallocateBooking($idHtlBookingFrom, $idRoomToReallocate, $priceDiff)) {
                         Tools::redirectAdmin(self::$currentIndex.'&id_order='.(int) $idOrder.'&vieworder&conf=52&token='.$this->token);
                     } else {
-                        $this->errors[] = $this->l('Some error occured. Please try again.');
+                        $this->errors[] = $this->l('Some error occurred. Please try again.');
                     }
                 }
             } else {
@@ -267,7 +286,7 @@ class AdminHotelRoomsBookingController extends ModuleAdminController
                     if ($objBookingDetail->swapBooking($idHtlBookingFrom, $idHtlBookingToSwap)) {
                         Tools::redirectAdmin(self::$currentIndex.'&id_order='.(int)$idOrder.'&vieworder&conf=53&token='.$this->token);
                     } else {
-                        $this->errors[] = $this->l('Some error occured. Please try again.');
+                        $this->errors[] = $this->l('Some error occurred. Please try again.');
                     }
                 }
             } else {
@@ -373,6 +392,11 @@ class AdminHotelRoomsBookingController extends ModuleAdminController
             $occupancyRequiredForBooking = true;
         }
 
+        $adminCartsAccess = Profile::getProfileAccess(
+            (int) $this->context->employee->id_profile,
+            (int) Tab::getIdFromClassName('AdminCarts')
+        );
+
         $this->context->smarty->assign(array(
             'adults' => $adults,
             'children' => $children,
@@ -386,6 +410,8 @@ class AdminHotelRoomsBookingController extends ModuleAdminController
             'max_child_age' => Configuration::get('WK_GLOBAL_CHILD_MAX_AGE'),
             'link' => $this->context->link,
             'ALLOTMENT_MANUAL' => HotelBookingDetail::ALLOTMENT_MANUAL,
+            'can_add_booking_carts' => (!empty($adminCartsAccess['add']) && (int) $adminCartsAccess['add'] === 1),
+            'htl_connected_rooms' => HotelConnectedRoom::getConnectedRooms(null, null, $this->id_hotel, $this->context->language->id),
         ));
 
         if (Configuration::get('PS_BACKOFFICE_SEARCH_TYPE') == HotelBookingDetail::SEARCH_TYPE_OWS) {
@@ -505,13 +531,9 @@ class AdminHotelRoomsBookingController extends ModuleAdminController
         $this->ajaxDie(json_encode($response));
     }
 
-    public function ajaxProcessGetCalenderData()
+public function ajaxProcessGetCalenderData()
     {
         $events = array();
-        // No use of adults, child, num_rooms
-        $adults = 0;
-        $children = 0;
-        $num_rooms = 1;
 
         $start_date = date('Y-m-d', strtotime(Tools::getValue('start')));
         $last_day_this_month  = date('Y-m-d', strtotime(Tools::getValue('end')));
@@ -523,10 +545,6 @@ class AdminHotelRoomsBookingController extends ModuleAdminController
         $bookingParams = array();
         $bookingParams['hotel_id'] = $searchIdHotel;
         $bookingParams['id_room_type'] = $searchIdRoomType;
-        $bookingParams['adults'] = $adults;
-        $bookingParams['children'] = $children;
-        $bookingParams['num_rooms'] = $num_rooms;
-        $bookingParams['for_calendar'] = 1;
         $bookingParams['search_available'] = 1;
         $bookingParams['search_partial'] = 1;
         $bookingParams['search_booked'] = 1;
@@ -537,30 +555,148 @@ class AdminHotelRoomsBookingController extends ModuleAdminController
 
         $objBookingDetail = new HotelBookingDetail();
 
-        while ($start_date <= $last_day_this_month) {
-            $cal_date_from = $start_date;
-            $cal_date_to = date('Y-m-d', strtotime('+1 day', strtotime($cal_date_from)));
-            $bookingParams['date_from'] = $cal_date_from;
-            $bookingParams['date_to'] = $cal_date_to;
-            $eventData = $objBookingDetail->getBookingData($bookingParams);
-            if (!$eventData) {
-                $eventData['stats'] = array(
-                    'total_room_type' => 0,
-                    'total_rooms' => 0,
-                    'max_avail_occupancy' => 0,
-                    'num_unavail' => 0,
-                    'num_cart' => 0,
-                    'num_booked' => 0,
-                    'num_avail' => 0,
-                    'num_part_avai' => 0,
+        $rangeParams = $bookingParams;
+        $rangeParams['date_from'] = $start_date;
+        $rangeParams['date_to'] = date('Y-m-d', strtotime('+1 day', strtotime($last_day_this_month)));
+        $rangeParams['search_available'] = 0;
+        $rangeParams['search_partial'] = 0;
+        $bookingData = $objBookingDetail->getBookingData($rangeParams);
+
+        $bookedDates = array();
+        $unavailableDates = array();
+        $cartDates = array();
+        $numCart = 0;
+
+        if (!empty($bookingData['rm_data'])) {
+            $roomsByProduct = array();
+            foreach (HotelRoomInformation::getHotelRoomsInfo($searchIdHotel, $searchIdRoomType) ?: array() as $room) {
+                $roomsByProduct[$room['id_product']][$room['id']] = array(
+                    'id_room' => $room['id'],
+                    'room_num' => $room['room_num'],
                 );
             }
 
-            $eventData['date_format'] = Tools::displayDate($cal_date_from);
-            $events[strtotime($bookingParams['date_from'])] = array(
+            foreach ($bookingData['rm_data'] as $key => $roomType) {
+                $bookingData['rm_data'][$key]['all_rooms'] = isset($roomsByProduct[$roomType['id_product']])
+                    ? $roomsByProduct[$roomType['id_product']]
+                    : array();
+
+                // booked rooms.
+                foreach ($roomType['data']['booked'] ?: array() as $bookedRoom) {
+                    foreach ($bookedRoom['detail'] as $detail) {
+                        for (
+                            $d = date('Y-m-d', strtotime($detail['date_from']));
+                            strtotime($d) < strtotime($detail['date_to']);
+                            $d = date('Y-m-d', strtotime('+1 day', strtotime($d)))
+                        ) {
+                            $bookedDates[$d][$roomType['id_product']][$bookedRoom['id_room']] = $bookedRoom['id_room'];
+                        }
+                    }
+                }
+
+                // unavailable rooms
+                foreach ($roomType['data']['unavailable'] ?: array() as $unavailableRoom) {
+                    foreach ($unavailableRoom['detail'] as $detail) {
+                        if ($detail['date_from'] && $detail['date_to']) {
+                            $unavailFrom = $detail['date_from'];
+                            $unavailTo = $detail['date_to'];
+                        } else {
+                            $unavailFrom = $rangeParams['date_from'];
+                            $unavailTo = $rangeParams['date_to'];
+                        }
+                        for (
+                            $d = date('Y-m-d', strtotime($unavailFrom));
+                            strtotime($d) < strtotime($unavailTo);
+                            $d = date('Y-m-d', strtotime('+1 day', strtotime($d)))
+                        ) {
+                            $unavailableDates[$d][$roomType['id_product']][$unavailableRoom['id_room']] = $unavailableRoom['id_room'];
+                        }
+                    }
+                }
+
+                // cart-rooms
+                foreach ($roomType['data']['cart_rooms'] ?: array() as $cartRoom) {
+                    $numCart++;
+                    for (
+                        $d = date('Y-m-d', strtotime($cartRoom['date_from']));
+                        strtotime($d) < strtotime($cartRoom['date_to']);
+                        $d = date('Y-m-d', strtotime('+1 day', strtotime($d)))
+                    ) {
+                        $cartDates[$d][$roomType['id_product']][$cartRoom['id_room']] = $cartRoom['id_room'];
+                    }
+                }
+            }
+        }
+
+        while ($start_date <= $last_day_this_month) {
+            $cal_date_from = $start_date;
+
+            $stats = array(
+                'total_room_type' => 0,
+                'total_rooms' => 0,
+                'max_avail_occupancy' => 0,
+                'num_unavail' => 0,
+                'num_cart' => $numCart,
+                'num_booked' => 0,
+                'num_avail' => 0,
+                'num_part_avai' => 0,
+            );
+
+            if (!empty($bookingData['rm_data'])) {
+                $stats['total_room_type'] = $bookingData['stats']['total_room_type'];
+                $stats['total_rooms'] = $bookingData['stats']['total_rooms'];
+
+                foreach ($bookingData['rm_data'] as $roomType) {
+                    $allRooms = $roomType['all_rooms'] ?: array();
+
+                    // available initially all rooms
+                    $available = $allRooms;
+                    $booked = array();
+                    $unavail = array();
+
+                    // remove booked rooms
+                    if (!empty($bookedDates[$cal_date_from][$roomType['id_product']])) {
+                        $booked = array_intersect_key($allRooms, $bookedDates[$cal_date_from][$roomType['id_product']]);
+                        $available = array_diff_key($available, $booked);
+                    }
+
+                    // remove unavailable rooms
+                    if (!empty($unavailableDates[$cal_date_from][$roomType['id_product']])) {
+                        $unavail = array_intersect_key($allRooms, $unavailableDates[$cal_date_from][$roomType['id_product']]);
+                        $available = array_diff_key($available, $unavail);
+                    }
+
+                    // remove cart rooms
+                    if (!empty($cartDates[$cal_date_from][$roomType['id_product']])) {
+                        $available = array_diff_key($available, array_intersect_key($allRooms, $cartDates[$cal_date_from][$roomType['id_product']]));
+                    }
+
+                    $stats['num_booked'] += count($booked);
+                    $stats['num_unavail'] += count($unavail);
+                    $stats['num_avail'] += count($available);
+                    $stats['max_avail_occupancy'] += count($available) * (int) $roomType['max_guests'];
+                }
+            }
+
+            $eventData = array(
+                'stats' => $stats,
+                'date_format' => Tools::displayDate($cal_date_from),
+            );
+
+            if ($stats['num_avail'] > 0) {
+                $cellBgColor = $this->eventColors['available']['cell'];
+            } elseif ($stats['num_part_avai'] > 0) {
+                $cellBgColor = $this->eventColors['partially_available']['cell'];
+            } elseif ($stats['num_booked'] == $stats['total_rooms'] && $stats['total_rooms'] != 0) {
+                $cellBgColor = $this->eventColors['booked']['cell'];
+            } else {
+                $cellBgColor = $this->eventColors['unavailable']['cell'];
+            }
+            $events[strtotime($cal_date_from)] = array(
                 'is_notification' => 1,
-                'title' => $this->l('icon'),
-                'start' => date('Y-m-d H:i:s', strtotime($bookingParams['date_from'])),
+                'start' => $cal_date_from,
+                'display' => 'background',
+                'backgroundColor' => $cellBgColor,
                 'data' => $eventData
             );
 
@@ -570,24 +706,25 @@ class AdminHotelRoomsBookingController extends ModuleAdminController
         $bookingParams['date_to'] = $searchDateTo;
         if ($bookingData = $objBookingDetail->getBookingData($bookingParams)) {
             if ($bookingData['stats']['num_avail']) {
-                $eventColor = '#7EC77B';
-                $title = sprintf($this->l('Available Rooms : %s'), $bookingData['stats']['num_avail']);
+                $eventColor = $this->eventColors['available']['event'];
+                $title = sprintf($this->l('%s Available Rooms'), $bookingData['stats']['num_avail']);
             } elseif ($bookingData['stats']['num_part_avai']) {
-                $eventColor = '#FFC224';
-                $title = sprintf($this->l('Partially Available Rooms : %s'), $bookingData['stats']['num_part_avai']);
+                $eventColor = $this->eventColors['partially_available']['event'];
+                $title = sprintf($this->l('%s Partially Available Rooms'), $bookingData['stats']['num_part_avai']);
+            } elseif ($bookingData['stats']['num_booked'] == $bookingData['stats']['total_rooms'] && $bookingData['stats']['total_rooms'] != 0 && $bookingData['stats']['num_unavail'] == 0) {
+                $eventColor = $this->eventColors['booked']['event'];
+                $title = sprintf($this->l('%s Available Rooms'), $bookingData['stats']['num_avail']);
             } else {
-                $eventColor = '#FF3838';
-                $title = sprintf($this->l('Available Rooms : %s'), $bookingData['stats']['num_avail']);
+                $eventColor = $this->eventColors['unavailable']['event'];
+                $title = sprintf($this->l('%s Available Rooms'), $bookingData['stats']['num_avail']);
             }
             $bookingData['date_from_format'] = Tools::displayDate($searchDateFrom);
             $bookingData['date_to_format'] = Tools::displayDate($searchDateTo);
+            $bookingData['eventColor'] = $eventColor;
             $events[] = array(
                 'title' => $title,
                 'start' => date('Y-m-d', strtotime($searchDateFrom)),
                 'end' => date('Y-m-d', strtotime($searchDateTo)),
-                'backgroundColor' => $eventColor,
-                'color' => $eventColor,
-                'textColor' => '#FFF',
                 'data' => $bookingData
             );
         }
@@ -624,9 +761,9 @@ class AdminHotelRoomsBookingController extends ModuleAdminController
             if (!$product->id || !$product->active) {
                 $this->errors[] = $this->l('This product is no longer available.');
             }
-            if ($product->booking_product || ($product->selling_preference_type != Product::SELLING_PREFERENCE_STANDALONE)) {
+            if ($product->booking_product || !Product::isSellableAsStandalone($product->id)) {
                 // cannot be added without room type or is a booking product.
-                $this->errors[] = $this->l('This product is either a room type or additional service and cannot be added thorugh this method.');
+                $this->errors[] = $this->l('This product is either a room type or extra service and cannot be added through this method.');
             } elseif (!$product->allow_multiple_quantity) {
                 // check if product already exists in cart.
                 if ($id_cart) {
@@ -639,7 +776,7 @@ class AdminHotelRoomsBookingController extends ModuleAdminController
             if (validate::isLoadedObject($objHotelBranch = new HotelBranchInformation($id_hotel))) {
                 $hotelIdAddress = $objHotelBranch->getHotelIdAddress();
             } else {
-                $this->errrors[] = $this->l('Hotel not found');
+                $this->errrors[] = $this->l('Property not found');
             }
 
         }
@@ -752,7 +889,6 @@ class AdminHotelRoomsBookingController extends ModuleAdminController
                 $date_from,
                 $date_to,
                 array(),
-                array(),
                 $id_cart,
                 $id_guest,
                 $booking_type,
@@ -795,7 +931,7 @@ class AdminHotelRoomsBookingController extends ModuleAdminController
     public function assignServiceProductsForm()
     {
         $objProduct = new Product();
-        $serviceProducts = $objProduct->getServiceProducts(null, Product::SELLING_PREFERENCE_STANDALONE);
+        $serviceProducts = $objProduct->getServiceProducts(null, Product::SELLING_PREFERENCE_WITH_STANDALONE);
         $hotelAddressInfo = HotelBranchInformation::getAddress($this->id_hotel);
         $serviceProducts = Product::getProductsProperties($this->context->language->id, $serviceProducts);
         $this->context->smarty->assign(array(
@@ -835,6 +971,8 @@ class AdminHotelRoomsBookingController extends ModuleAdminController
 
         if ($booking_data) {
             $objHotelRoomType = new HotelRoomType();
+            $availRoomTypesToRealloc = array();
+            $availRoomsToSwap = array();
             foreach ($booking_data['rm_data'] as $key_bk_data => $value_bk_data) {
                 $booking_data['rm_data'][$key_bk_data]['room_type_info'] = $objHotelRoomType->getRoomTypeInfoByIdProduct($value_bk_data['id_product']);
                 if (isset($value_bk_data['data']['booked']) && $value_bk_data['data']['booked']) {
@@ -861,8 +999,18 @@ class AdminHotelRoomsBookingController extends ModuleAdminController
                                     $booking_data['rm_data'][$key_bk_data]['data']['booked'][$booked_k1]['detail'][$kDtl]['currency_sign'] = (new Currency($objOrder->id_currency))->sign;
                                 }
 
-                                $booking_data['rm_data'][$key_bk_data]['data']['booked'][$booked_k1]['detail'][$kDtl]['avail_room_types_to_realloc'] = $obj_booking_dtl->getAvailableRoomsForReallocation($booked_v1['detail'][$kDtl]['date_from'], $booked_v1['detail'][$kDtl]['date_to'], 0, $booked_v1['id_hotel'], 1);
-                                $booking_data['rm_data'][$key_bk_data]['data']['booked'][$booked_k1]['detail'][$kDtl]['avail_rooms_to_swap'] = $obj_booking_dtl->getAvailableRoomsForSwapping($booked_v1['detail'][$kDtl]['date_from'], $booked_v1['detail'][$kDtl]['date_to'], $booked_v1['id_product'], $booked_v1['id_hotel'], $booked_v1['id_room']);
+                                // rooms available for reallocation are same for the same dates and hotel, so get them only once
+                                $reallocKey = $booked_v1['detail'][$kDtl]['date_from'].'_'.$booked_v1['detail'][$kDtl]['date_to'].'_0_'.$booked_v1['id_hotel'];
+                                if (!isset($availRoomTypesToRealloc[$reallocKey])) {
+                                    $availRoomTypesToRealloc[$reallocKey] = $obj_booking_dtl->getAvailableRoomsForReallocation($booked_v1['detail'][$kDtl]['date_from'], $booked_v1['detail'][$kDtl]['date_to'], 0, $booked_v1['id_hotel'], 1, true);
+                                }
+                                $booking_data['rm_data'][$key_bk_data]['data']['booked'][$booked_k1]['detail'][$kDtl]['avail_room_types_to_realloc'] = !empty($availRoomTypesToRealloc[$reallocKey]) ? $availRoomTypesToRealloc[$reallocKey] : false;
+                                // rooms available for swapping are same for the same room, dates and hotel, so get them only once
+                                $swapKey = $booked_v1['detail'][$kDtl]['date_from'].'_'.$booked_v1['detail'][$kDtl]['date_to'].'_'.$booked_v1['id_product'].'_'.$booked_v1['id_hotel'].'_'.$booked_v1['id_room'];
+                                if (!isset($availRoomsToSwap[$swapKey])) {
+                                    $availRoomsToSwap[$swapKey] = $obj_booking_dtl->getAvailableRoomsForSwapping($booked_v1['detail'][$kDtl]['date_from'], $booked_v1['detail'][$kDtl]['date_to'], $booked_v1['id_product'], $booked_v1['id_hotel'], $booked_v1['id_room'], true);
+                                }
+                                $booking_data['rm_data'][$key_bk_data]['data']['booked'][$booked_k1]['detail'][$kDtl]['avail_rooms_to_swap'] = !empty($availRoomsToSwap[$swapKey]) ? $availRoomsToSwap[$swapKey] : false;
                             }
                         }
                     }
@@ -891,6 +1039,7 @@ class AdminHotelRoomsBookingController extends ModuleAdminController
                 // if room is changing in the reallocation
                 if ($objHotelBooking->id_product != $idNewRoomType) {
                     $result['has_room_type_change'] = 1;
+                    $objOrder = new Order($objHotelBooking->id_order);
                     $occupancy = array(
                         array(
                             'adults' => $objHotelBooking->adults,
@@ -907,7 +1056,8 @@ class AdminHotelRoomsBookingController extends ModuleAdminController
                         0,
                         0,
                         0,
-                        0
+                        0,
+                        1
                     );
 
                     if ($objHotelBooking->total_price_tax_excl != $newRoomTotalPrice['total_price_tax_excl']) {
@@ -978,17 +1128,18 @@ class AdminHotelRoomsBookingController extends ModuleAdminController
             'ALLOTMENT_AUTO' => HotelBookingDetail::ALLOTMENT_AUTO,
             'ALLOTMENT_MANUAL' => HotelBookingDetail::ALLOTMENT_MANUAL,
             'SELLING_PREFERENCE_WITH_ROOM_TYPE' => Product::SELLING_PREFERENCE_WITH_ROOM_TYPE,
-            'SELLING_PREFERENCE_STANDALONE' => Product::SELLING_PREFERENCE_STANDALONE,
+            'SELLING_PREFERENCE_WITH_STANDALONE' => Product::SELLING_PREFERENCE_WITH_STANDALONE,
             'max_child_age' => Configuration::get('WK_GLOBAL_CHILD_MAX_AGE'),
+            'max_child_in_room' => Configuration::get('WK_GLOBAL_MAX_CHILD_IN_ROOM'),
             'occupancy_required_for_booking' => $occupancyRequiredForBooking,
             'rooms_reallocation_url' => $this->context->link->getAdminLink('AdminHotelRoomsBooking'),
             'rooms_booking_url' => $this->context->link->getAdminLink('AdminHotelRoomsBooking'),
             'opt_select_all' => $this->l('All Types', null, true),
-            'slt_another_htl' => $this->l('Select Another Hotel', null, true),
+            'slt_another_htl' => $this->l('Select Another Property', null, true),
             'product_type_cond' => $this->l('Product type is required', null, true),
             'from_date_cond' => $this->l('From date is required', null, true),
             'to_date_cond' => $this->l('To date is required', null, true),
-            'hotel_name_cond' => $this->l('Hotel Name is required', null, true),
+            'hotel_name_cond' => $this->l('Property Name is required', null, true),
             'num_rooms_cond' => $this->l('Number of Rooms is required', null, true),
             'add_to_cart' => $this->l('Add To Cart', null, true),
             'remove' => $this->l('Remove', null, true),
@@ -1033,8 +1184,8 @@ class AdminHotelRoomsBookingController extends ModuleAdminController
         MediaCore::addJsDef($jsVars);
 
         // add fullcalender plugin
-        $this->addJqueryUI('ui.tooltip', 'base', true);
-        $this->removeJS(Media::getJqueryUIPath('effects.core', 'base', false), false);
+        $this->removeJS(Media::getJqueryUIPath('ui.effect', 'base', false), false);
+        $this->addCSS(array(_MODULE_DIR_.'hotelreservationsystem/views/css/HotelReservationAdmin.css'));
 
         $this->addCSS(_PS_JS_DIR_.'fullcalendar/main.css');
         $this->addJs(_PS_JS_DIR_.'fullcalendar/main.js');

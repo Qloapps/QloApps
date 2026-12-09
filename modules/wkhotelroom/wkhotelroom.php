@@ -33,7 +33,7 @@ class WkHotelRoom extends Module
     {
         $this->name = 'wkhotelroom';
         $this->tab = 'front_office_features';
-        $this->version = '1.2.0';
+        $this->version = '1.2.1';
         $this->author = 'Webkul';
         $this->bootstrap = true;
         parent::__construct();
@@ -51,6 +51,9 @@ class WkHotelRoom extends Module
             $dateFrom = date('Y-m-d');
             $dateTo = date('Y-m-d', strtotime($dateFrom) + 86400);
             $useTax = HotelBookingDetail::useTax();
+            $displayProperty = (bool) Configuration::get('HOTEL_ROOM_DISPLAY_PROPERTY');
+            $maxFeatures = (int) Configuration::get('WK_MAX_FEATURES_ROOM_SEARCH');
+            $maxFeatureValues = (int) Configuration::get('WK_MAX_ROOM_TYPE_FEATURE_VALUES');
             foreach ($hotelRoomDisplay as &$htlRoom) {
                 $idProduct = $htlRoom['id_product'];
                 $product = new Product($idProduct, false, $idLang);
@@ -68,17 +71,19 @@ class WkHotelRoom extends Module
                         ImageType::getFormatedName('large')
                     );
                 }
+                $includeTourismTax = $useTax && (bool) Configuration::get('QLO_TOURISM_TAX_GROSSED_UP');
                 $productPriceWithoutReduction = HotelRoomTypeFeaturePricing::getRoomTypeTotalPrice(
                     $idProduct,
                     $dateFrom,
                     $dateTo,
-                    1,
+                    array(array('adults' => 1, 'children' => 0, 'child_ages' => array())),
                     0,
                     0,
                     0,
                     0,
                     1,
-                    0
+                    0,
+                    $includeTourismTax
                 );
 
                 if ($useTax) {
@@ -98,8 +103,39 @@ class WkHotelRoom extends Module
                     $idProduct,
                     $dateFrom,
                     $dateTo,
-                    $useTax
+                    $useTax,
+                    0,
+                    0,
+                    0,
+                    0,
+                    1,
+                    1,
+                    array(array('adults' => 1, 'children' => 0, 'child_ages' => array()))
                 );
+                $objRoomType = new HotelRoomType();
+                $roomTypeInfo = $objRoomType->getRoomTypeInfoByIdProduct($idProduct);
+                if ($displayProperty && $roomTypeInfo) {
+                    $objHotelBranch = new HotelBranchInformation((int) $roomTypeInfo['id_hotel'], $idLang);
+                    $htlRoom['property_name'] = $objHotelBranch->hotel_name;
+                    $addressInfo = HotelBranchInformation::getAddress((int) $roomTypeInfo['id_hotel'], $idLang);
+                    $htlRoom['property_location'] = $addressInfo['city'].
+                        ($addressInfo['state'] ? ', '.$addressInfo['state'] : '').', '.$addressInfo['country'];
+                }
+                $htlRoom['max_adults'] = $roomTypeInfo ? (int) $roomTypeInfo['max_adults'] : 0;
+                $htlRoom['max_children'] = $roomTypeInfo ? (int) $roomTypeInfo['max_children'] : 0;
+                $features = array();
+                foreach (Product::getFrontFeaturesStatic($idLang, $idProduct) as $feature) {
+                    if ($feature['is_featured'] && $feature['logo']) {
+                        $features[$feature['id_feature']] = $features[$feature['id_feature']] ?? $feature;
+                        $features[$feature['id_feature']]['values'][] = $feature['value'];
+                    }
+                }
+                $htlRoom['feature'] = array_slice($features, 0, $maxFeatures ?: null);
+                foreach ($htlRoom['feature'] as &$roomFeature) {
+                    $roomFeature['value'] = implode(', ', array_slice($roomFeature['values'], 0, $maxFeatureValues ?: null));
+                }
+                unset($roomFeature);
+                $htlRoom['amenities'] = HotelRoomTypeAmenities::getAmenities($idProduct, $idLang, true);
                 $htlRoom['feature_price'] = $featurePrice;
                 $htlRoom['feature_price_diff'] = (float)($priceWithoutReduction - $featurePrice);
             }
@@ -114,10 +150,30 @@ class WkHotelRoom extends Module
                     'HOTEL_ROOM_DISPLAY_DESCRIPTION',
                     $this->context->language->id
                 ),
+                'amenity_img_dir' => _MODULE_DIR_.'hotelreservationsystem/views/img/hotel_amenities/',
                 'hotelRoomDisplay' => $hotelRoomDisplay
             )
         );
 
+        $autoplay = Configuration::get('HOTEL_ROOM_DISPLAY_AUTOPLAY');
+        $navType = (int) Configuration::get('HOTEL_ROOM_DISPLAY_NAV_TYPE');
+        if (!in_array($navType, array(
+            WkHotelRoomDisplay::NAV_TYPE_DOTS,
+            WkHotelRoomDisplay::NAV_TYPE_ARROWS,
+            WkHotelRoomDisplay::NAV_TYPE_BOTH,
+        ))) {
+            $navType = WkHotelRoomDisplay::NAV_TYPE_ARROWS;
+        }
+        Media::addJsDef(array(
+            'htlRoomSliderArrows' => $navType != WkHotelRoomDisplay::NAV_TYPE_DOTS,
+            'htlRoomSliderDots' => $navType != WkHotelRoomDisplay::NAV_TYPE_ARROWS,
+            'htlRoomSliderAutoplay' => $autoplay === false ? true : (bool) $autoplay,
+            'htlRoomSliderInterval' => max(500, (int) Configuration::get('HOTEL_ROOM_DISPLAY_AUTOPLAY_INTERVAL') ?: 5000),
+        ));
+
+        $this->context->controller->addCSS(_PS_JS_DIR_.'owl-carousel/assets/owl.carousel.min.css');
+        $this->context->controller->addCSS(_PS_JS_DIR_.'owl-carousel/assets/owl.theme.default.min.css');
+        $this->context->controller->addJS(_PS_JS_DIR_.'owl-carousel/owl.carousel.min.js');
         $this->context->controller->addJs($this->_path.'/views/js/WkHotelRoomBlockFront.js');
         $this->context->controller->addCSS($this->_path.'/views/css/WkHotelRoomBlockFront.css');
 
@@ -255,7 +311,11 @@ class WkHotelRoom extends Module
     {
         $configVars = array(
             'HOTEL_ROOM_DISPLAY_HEADING',
-            'HOTEL_ROOM_DISPLAY_DESCRIPTION'
+            'HOTEL_ROOM_DISPLAY_DESCRIPTION',
+            'HOTEL_ROOM_DISPLAY_PROPERTY',
+            'HOTEL_ROOM_DISPLAY_NAV_TYPE',
+            'HOTEL_ROOM_DISPLAY_AUTOPLAY',
+            'HOTEL_ROOM_DISPLAY_AUTOPLAY_INTERVAL',
         );
         foreach ($configVars as $key) {
             if (!Configuration::deleteByName($key)) {

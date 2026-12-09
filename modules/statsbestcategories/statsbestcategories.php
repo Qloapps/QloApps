@@ -42,7 +42,7 @@ class StatsBestCategories extends ModuleGrid
     {
         $this->name = 'statsbestcategories';
         $this->tab = 'analytics_stats';
-        $this->version = '1.5.5';
+        $this->version = '1.5.6';
         $this->author = 'PrestaShop';
         $this->need_instance = 0;
 
@@ -56,7 +56,7 @@ class StatsBestCategories extends ModuleGrid
         $this->columns = array(
             array(
                 'id' => 'name',
-                'header' => $this->l('Hotel name'),
+                'header' => $this->l('Property Name'),
                 'dataIndex' => 'hotel_name',
                 'align' => 'center'
             ),
@@ -65,14 +65,14 @@ class StatsBestCategories extends ModuleGrid
                 'header' => $this->l('Room nights booked'),
                 'dataIndex' => 'totalRoomsBooked',
                 'align' => 'center',
-                'tooltip' => $this->l('The room nights booked for the hotel.'),
+                'tooltip' => $this->l('The room nights booked for the property.'),
             ),
             array(
                 'id' => 'availableRooms',
                 'header' => $this->l('Available room nights'),
                 'dataIndex' => 'availableRooms',
                 'align' => 'center',
-                'tooltip' => $this->l('The total room nights available for booking for the hotel.'),
+                'tooltip' => $this->l('The total room nights available for booking for the property.'),
             ),
             array(
                 'id' => 'totalOrders',
@@ -165,7 +165,7 @@ class StatsBestCategories extends ModuleGrid
             SELECT IFNULL(SUM(DATEDIFF(LEAST(hbd.`date_to`, "'.pSQL($date_to).'"), GREATEST(hbd.`date_from`, "'.pSQL($date_from).'"))), 0)
             FROM `'._DB_PREFIX_.'htl_booking_detail` hbd
             LEFT JOIN `'._DB_PREFIX_.'orders` o ON (o.`id_order` = hbd.`id_order`)
-            WHERE hbd.`id_hotel` = hbi.`id` AND o.`valid` = 1 AND is_refunded = 0
+            WHERE hbd.`id_hotel` = hbi.`id` AND o.`valid` = 1 AND hbd.`id` NOT IN ('.OrderReturn::getRefundedBookingIdsSubquery().')
             AND hbd.`date_to` > "'.pSQL($date_from).'" AND hbd.`date_from` < "'.pSQL($date_to).'"
         ) AS totalRoomsBooked,
         (
@@ -174,7 +174,7 @@ class StatsBestCategories extends ModuleGrid
                 SELECT hri.`id_hotel`, DATEDIFF("'.pSQL($date_to).'", "'.pSQL($date_from).'") AS max_room_nights,
                 CASE
                     WHEN hri.`id_status` = '.(int) HotelRoomInformation::STATUS_INACTIVE.' THEN DATEDIFF("'.pSQL($date_to).'", "'.pSQL($date_from).'")
-                    WHEN hri.`id_status` = '.(int) HotelRoomInformation::STATUS_TEMPORARY_INACTIVE.' THEN IF(hrdd.`date_to` > "'.pSQL($date_from).'" AND hrdd.`date_from` < "'.pSQL($date_to).'", SUM(ABS(DATEDIFF(LEAST(hrdd.`date_to`, "'.pSQL($date_to).'"), GREATEST(hrdd.`date_from`, "'.pSQL($date_from).'")))), 0)
+                    WHEN hri.`id_status` = '.(int) HotelRoomInformation::STATUS_ACTIVE.' THEN IF(hrdd.`date_to` > "'.pSQL($date_from).'" AND hrdd.`date_from` < "'.pSQL($date_to).'", SUM(ABS(DATEDIFF(LEAST(hrdd.`date_to`, "'.pSQL($date_to).'"), GREATEST(hrdd.`date_from`, "'.pSQL($date_from).'")))), 0)
                     ELSE 0
                 END AS disabled_room_nights
                 FROM `'._DB_PREFIX_.'htl_room_information` hri

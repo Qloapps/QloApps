@@ -288,19 +288,45 @@
 }
 
 @media (max-width: 576px) {
+    .hotel-details .card-header,
     .refund_element_details .card-header {
         flex-direction: column;
         align-items: flex-start;
     }
 
+    .hotel-details .card-header .booking-actions-wrap,
     .refund_element_details .card-header .booking-actions-wrap {
         margin-top: 10px;
         margin-left: -10px;
     }
 
+    .hotel-details .card-header .booking-actions-wrap {
+        margin-left: -6px;
+    }
+
+    .hotel-details .card-header .booking-actions-wrap .btn {
+        margin-left: 6px;
+        padding-left: 10px;
+        padding-right: 10px;
+        font-size: 13px;
+    }
+
     .product-detail .num-refunded-rooms {
         display: block;
         float: none;
+    }
+}
+
+@media (max-width: 360px) {
+    .hotel-details .card-header .booking-actions-wrap {
+        margin-left: -5px;
+    }
+
+    .hotel-details .card-header .booking-actions-wrap .btn {
+        margin-left: 5px;
+        padding-left: 8px;
+        padding-right: 8px;
+        font-size: 12px;
     }
 }
 
@@ -1044,38 +1070,38 @@
     padding-bottom: 15px;
 }
 
-#popup-view-extra-services .tab-content .rooms_extra_demands_head {
+#popup-view-extra-services .tab-content .rooms_extra_services_head {
     padding: 10px 18px;
     border-bottom: 1px solid #F0F0F0;
 }
 
-#popup-view-extra-services .tab-content .rooms_extra_demands_text {
+#popup-view-extra-services .tab-content .rooms_extra_services_text {
     font-size: 12px;
     margin-bottom: 0;
 }
 
-#popup-view-extra-services .tab-content .room_demands {
+#popup-view-extra-services .tab-content .room_additional_services {
     margin-top: 20px;
 }
 
-#popup-view-extra-services .tab-content .demand_header {
+#popup-view-extra-services .tab-content .additional_service_header {
     font-size: 16px;
     font-weight: bold;
     line-height: 24px;
     margin-bottom: 10px;
 }
 
-#popup-view-extra-services .tab-content .room_demand_detail {
+#popup-view-extra-services .tab-content .room_service_detail {
     font-size: 14px;
     font-weight: 500;
 }
 
-#popup-view-extra-services .tab-content .room_demand_block {
+#popup-view-extra-services .tab-content .room_service_block {
     display: flex;
     justify-content: space-between;
 }
 
-#popup-view-extra-services .tab-content .room_demand_block:not(:last-of-type) {
+#popup-view-extra-services .tab-content .room_service_block:not(:last-of-type) {
     margin-bottom: 12px;
 }
 .payment-summary tr, .guest-details tr {

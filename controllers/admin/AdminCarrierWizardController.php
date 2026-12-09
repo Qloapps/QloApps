@@ -221,7 +221,7 @@ class AdminCarrierWizardControllerCore extends AdminController
             )
         );
 
-        $tpl_vars = array('max_image_size' => (int)Configuration::get('PS_PRODUCT_PICTURE_MAX_SIZE') / 1024 / 1024);
+        $tpl_vars = array('max_image_size' => (int)Configuration::get('PS_LIMIT_UPLOAD_IMAGE_VALUE'));
         $fields_value = $this->getStepOneFieldsValues($carrier);
         return $this->renderGenericForm(array('form' => $this->fields_form), $fields_value, $tpl_vars);
     }
@@ -752,6 +752,7 @@ class AdminCarrierWizardControllerCore extends AdminController
             && (!isset($logo['error']) || !$logo['error'])
             && preg_match('/\.(jpe?g|gif|png)$/', $logo['name'])
             && is_uploaded_file($logo['tmp_name'])
+            && $logo['size'] <= Tools::getMaxUploadSize((int)(Configuration::get('PS_LIMIT_UPLOAD_IMAGE_VALUE') * 1024 * 1024))
             && ImageManager::isRealImage($logo['tmp_name'], $logo['type'])) {
             $file = $logo['tmp_name'];
             do {

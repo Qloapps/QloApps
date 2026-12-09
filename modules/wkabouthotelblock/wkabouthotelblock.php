@@ -33,7 +33,7 @@ class WkAboutHotelBlock extends Module
     {
         $this->name = 'wkabouthotelblock';
         $this->tab = 'front_office_features';
-        $this->version = '1.2.0';
+        $this->version = '1.2.1';
         $this->author = 'Webkul';
         $this->need_instance = 0;
 
@@ -47,6 +47,7 @@ class WkAboutHotelBlock extends Module
 
     public function hookDisplayHome()
     {
+        $this->context->controller->addJqueryPlugin('fancybox');
         $this->context->controller->addCSS(_PS_JS_DIR_.'owl-carousel/assets/owl.carousel.min.css');
         $this->context->controller->addCSS(_PS_JS_DIR_.'owl-carousel/assets/owl.theme.default.min.css');
         $this->context->controller->addJS(_PS_JS_DIR_.'owl-carousel/owl.carousel.min.js');
@@ -58,6 +59,29 @@ class WkAboutHotelBlock extends Module
 
         $objHtlInteriorImg = new WkHotelInteriorImage();
         $InteriorImg = $objHtlInteriorImg->getHotelInteriorImg(1);
+        // every slide shows 4 photos, so the last slide is completed with photos from the start
+        if ($InteriorImg && ($missing = (4 - count($InteriorImg) % 4) % 4)) {
+            foreach (array_slice($InteriorImg, 0, $missing) as $filler) {
+                $filler['is_filler'] = 1;
+                $InteriorImg[] = $filler;
+            }
+        }
+
+        $navType = (int) Configuration::get('HOTEL_INTERIOR_NAV_TYPE');
+        if (!in_array($navType, array(
+            WkHotelInteriorImage::NAV_TYPE_DOTS,
+            WkHotelInteriorImage::NAV_TYPE_ARROWS,
+            WkHotelInteriorImage::NAV_TYPE_BOTH,
+        ))) {
+            $navType = WkHotelInteriorImage::NAV_TYPE_DOTS;
+        }
+        $autoplay = Configuration::get('HOTEL_INTERIOR_AUTOPLAY');
+        Media::addJsDef(array(
+            'htlInteriorSliderArrows' => $navType != WkHotelInteriorImage::NAV_TYPE_DOTS,
+            'htlInteriorSliderDots' => $navType != WkHotelInteriorImage::NAV_TYPE_ARROWS,
+            'htlInteriorSliderAutoplay' => $autoplay === false ? true : (bool) $autoplay,
+            'htlInteriorSliderInterval' => max(500, (int) Configuration::get('HOTEL_INTERIOR_AUTOPLAY_INTERVAL') ?: 5000),
+        ));
 
         $this->context->smarty->assign(
             array(
@@ -196,7 +220,13 @@ class WkAboutHotelBlock extends Module
 
     public function deleteConfigKeys()
     {
-        $var = array('HOTEL_INTERIOR_HEADING', 'HOTEL_INTERIOR_DESCRIPTION');
+        $var = array(
+            'HOTEL_INTERIOR_HEADING',
+            'HOTEL_INTERIOR_DESCRIPTION',
+            'HOTEL_INTERIOR_NAV_TYPE',
+            'HOTEL_INTERIOR_AUTOPLAY',
+            'HOTEL_INTERIOR_AUTOPLAY_INTERVAL',
+        );
         foreach ($var as $key) {
             if (!Configuration::deleteByName($key)) {
                 return false;

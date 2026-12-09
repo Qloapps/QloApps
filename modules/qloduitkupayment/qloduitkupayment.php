@@ -175,7 +175,7 @@ class QloDuitkuPayment extends PaymentModule
                     array(
                         'type' => 'select',
                         'label' => $this->l('Environment'),
-                        'hint' => $this->l('Select current environment to use for Cashfree transaction. Select Sanbox to test configurations and production to accept payment live.'),
+                        'hint' => $this->l('Select current environment to use for Cashfree transaction. Select Sandbox to test configurations and production to accept payment live.'),
                         'name' => 'QDP_DUITKU_PAYMENT_ENVIRONMENT',
                         'class' => 'input fixed-width-lg',
                         'options' => array(
@@ -385,8 +385,13 @@ class QloDuitkuPayment extends PaymentModule
     public function getDuitkuTransactionTokenResponse()
     {
         $cart = new Cart((int) $this->context->cart->id);
-        // Validate and remove non-selected services from the cart
-        ServiceProductCartDetail::validateServiceProductsInCart();
+        // Validate cart and remove invalid services from the cart
+        if ($errors = HotelCartBookingData::validateCartBookings()) {
+            return array(
+                'status' => false,
+                'message' => implode('<br>', array_unique($errors)),
+            );
+        }
 
         $cartTotalAmount = $cart->is_advance_payment
             ? $cart->getOrderTotal(true, Cart::ADVANCE_PAYMENT)
@@ -436,6 +441,34 @@ class QloDuitkuPayment extends PaymentModule
 
         return QdpDuitkuServiceRequest::makeRequest(
             'createInvoice',
+            QdpDuitkuTransaction::QDP_CURL_REQUEST_TYPE_POST,
+            $params
+        );
+    }
+
+    /**
+     * Confirm a transaction's real status with Duitku's own server-to-server API, rather
+     * than trusting the unsigned browser return redirect. Must be called at most once per
+     * return hit - Duitku rate-limits repeated calls to this endpoint.
+     *
+     * @param string $merchantOrderId
+     *
+     * @return array
+     */
+    public function checkDuitkuTransactionStatus($merchantOrderId)
+    {
+        $merchantCode = Configuration::get('QDP_DUITKU_PAYMENT_MERCHANT_CODE');
+        $apiKey = Configuration::get('QDP_DUITKU_PAYMENT_API_KEY');
+        $signature = hash_hmac('sha256', $merchantCode . $merchantOrderId, $apiKey);
+
+        $params = array(
+            'merchantCode'    => $merchantCode,
+            'merchantOrderId' => $merchantOrderId,
+            'signature'       => $signature,
+        );
+
+        return QdpDuitkuServiceRequest::makeRequest(
+            'transactionStatus',
             QdpDuitkuTransaction::QDP_CURL_REQUEST_TYPE_POST,
             $params
         );

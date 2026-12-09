@@ -116,6 +116,19 @@
 						<input type="text" class="text form-control validate" name="customer_phone" id="customer_phone" data-validate="isPhoneNumber" value="{if isset($guestInformations) && isset($guestInformations.phone_mobile) && $guestInformations.phone_mobile}{$guestInformations.phone_mobile}{/if}" onblur="$('#phone').val($(this).val());"/>
 					</div>
 				</div>
+				{if isset($nationality) && $nationality}
+					<div class="row">
+						<div class="{if isset($nationality_mandatory) && $nationality_mandatory}required {/if}form-group col-sm-6">
+							<label for="id_nationality">{l s='Nationality'}{if isset($nationality_mandatory) && $nationality_mandatory} <sup>*</sup>{/if}</label>
+							<select name="id_nationality" id="id_nationality" >
+								<option value="">-</option>
+								{foreach from=$nationality_countries item=c}
+									<option value="{$c.id_country}"{if isset($smarty.post.id_nationality) && $smarty.post.id_nationality == $c.id_country || (isset($guestInformations) && isset($guestInformations.id_nationality) && $guestInformations.id_nationality == $c.id_country)} selected="selected"{/if}>{$c.name|escape:'html':'UTF-8'}</option>
+								{/foreach}
+							</select>
+						</div>
+					</div>
+				{/if}
 				{if isset($PS_REGISTRATION_PROCESS_TYPE) && $PS_REGISTRATION_PROCESS_TYPE}
 					{if isset($birthday) && $birthday}
 						<div class="row">
@@ -406,6 +419,7 @@
 					<div class="submit opc-add-save clearfix">
 						<button type="submit" name="submitAccount" id="submitAccount" class="btn btn-default button button-medium pull-right"><span>{l s='Save'}<i class="icon-chevron-right right"></i></span></button>
 					</div>
+					{hook h='displayCustomerAccountFormBottom'}
 				{/block}
 			<!-- END Account -->
 			</div>

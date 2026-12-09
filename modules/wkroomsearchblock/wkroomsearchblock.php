@@ -34,7 +34,7 @@ class WkRoomSearchBlock extends Module
     {
         $this->name = 'wkroomsearchblock';
         $this->tab = 'front_office_features';
-        $this->version = '1.1.5';
+        $this->version = '1.1.6';
         $this->author = 'Webkul';
         $this->need_instance = 0;
 
@@ -71,13 +71,13 @@ class WkRoomSearchBlock extends Module
                             'autocompletesearch'
                         ),
                         'no_results_found_cond' => $this->l('No results found for this search', false, true),
-                        'hotel_name_cond' => $this->l('Please select a hotel name', false, true),
+                        'hotel_name_cond' => $this->l('Please select a property name', false, true),
                         'check_in_time_cond' => $this->l('Please enter Check In time', false, true),
                         'check_out_time_cond' => $this->l('Please enter Check Out time', false, true),
                         'less_checkin_date' => $this->l('Check In date can not be before current date.', false, true),
                         'more_checkout_date' => $this->l('Check Out date must be greater than Check In date.', false, true),
-                        'hotel_location_txt' => $this->l('Hotel Location', false, true),
-                        'select_htl_txt' => $this->l('Select Hotel', false, true),
+                        'hotel_location_txt' => $this->l('Property Location', false, true),
+                        'select_htl_txt' => $this->l('Select Property', false, true),
                         'select_age_txt' => $this->l('Select age', false, true),
                         'under_1_age' => $this->l('Under 1', false, true),
                         'room_txt' => $this->l('Room', false, true),
@@ -102,9 +102,13 @@ class WkRoomSearchBlock extends Module
         // apply assets as per pages
         if ('category' == $controller) {
             $this->context->controller->addCSS($this->_path.'views/css/wk-category-search.css');
+            $this->context->controller->addJS($this->_path.'views/js/wk-roomtype-search.js');
         }
         if ('index' == $controller) {
             $this->context->controller->addCSS($this->_path.'views/css/wk-landing-page-search.css');
+            // the mobile "Make Booking" modal opens via fancybox regardless of the
+            // unrelated PS_QUICK_VIEW setting that core normally gates it behind
+            $this->context->controller->addJqueryPlugin('fancybox');
         }
         if ('product' == $controller) {
             $this->context->controller->addCSS($this->_path.'views/css/wk-roomtype-search.css');

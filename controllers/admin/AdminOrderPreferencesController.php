@@ -287,9 +287,9 @@ class AdminOrderPreferencesControllerCore extends AdminController
                         'js' => "changeOverbookingOrderAction()"
                     ),
                     'PS_MAX_OVERBOOKING_PER_HOTEL_PER_DAY' => array(
-                        'title' => $this->l('Maximun hotel overbookings per date'),
+                        'title' => $this->l('Maximum hotel overbookings per date'),
                         'hint' => $this->l('Enter the maximum number of the overbookings on any date can be created for a hotel.(Set 0 for no limit)'),
-                        'desc' => $this->l('When maximun number of the overbookings on any date in the booking duration is reached, then the new overbooking order will be cancelled.(Set 0 for no limit)'),
+                        'desc' => $this->l('When maximum number of the overbookings on any date in the booking duration is reached, then the new overbooking order will be cancelled.(Set 0 for no limit)'),
                         'validation' => 'isInt',
                         'type' => 'text',
                         'class' => 'fixed-width-xxl',
@@ -330,7 +330,7 @@ class AdminOrderPreferencesControllerCore extends AdminController
                 ),
                 array(
                     'value' => Product::STANDARD_PRODUCT_ADDRESS_PREFERENCE_HOTEL,
-                    'name' => $this->l('Hotel Address')
+                    'name' => $this->l('Property Address')
                 ),
                 array(
                     'value' => Product::STANDARD_PRODUCT_ADDRESS_PREFERENCE_CUSTOM,
@@ -374,8 +374,8 @@ class AdminOrderPreferencesControllerCore extends AdminController
                         'identifier' => 'value',
                         'js' => "changeStandardProductAddressType()",
                         'hint' => $this->l('Select address for standard product tax calculation, this will be used to calculate the tax for the standard product price.'),
-                        'desc' => $this->l('The selected address will be used to calculate tax for standard products. To change the hotel address, update the "Primary Hotel" in the').
-                        '<a href="'.$this->context->link->getAdminLink('AdminHotelGeneralSettings').'"> '.$this->l('Hotel General Configuration.').'</a>'
+                        'desc' => $this->l('The selected address will be used to calculate tax for standard products. To change the property address, update the "Primary Property" in the').
+                        '<a href="'.$this->context->link->getAdminLink('AdminHotelGeneralSettings').'"> '.$this->l('Property General Configuration.').'</a>'
                     ),
                     'PS_STANDARD_PRODUCT_ORDER_ADDRESS' => array(
                         'title' => $this->l('Custom address for tax calculation'),
@@ -444,7 +444,7 @@ class AdminOrderPreferencesControllerCore extends AdminController
             if (!$idCountry) {
                 $this->errors[] = Tools::displayError('Field country is required');
             } elseif (!Validate::isLoadedObject($objCountry = new Country($idCountry))) {
-                $this->errors[] = Tools::displayError('Invaid country');
+                $this->errors[] = Tools::displayError('Invalid country');
             } elseif ($objCountry->zip_code_format && !$objCountry->checkZipCode($postcode)) {
                 $this->errors[] = sprintf($this->l('The Zip/Postal code you\'ve entered is invalid. It must follow this format: %s'), str_replace('C', $objCountry->iso_code, str_replace('N', '0', str_replace('L', 'A', $objCountry->zip_code_format))));
             } elseif (!$postcode && $objCountry->need_zip_code) {
@@ -456,7 +456,7 @@ class AdminOrderPreferencesControllerCore extends AdminController
             } elseif ($objCountry->contains_states && !$idSate) {
                 $this->errors[] = Tools::displayError('Field State is required');
             } elseif (!Validate::isLoadedObject(new State($idSate))) {
-                $this->errors[] = Tools::displayError('Invaid state');
+                $this->errors[] = Tools::displayError('Invalid state');
             }
 
             if (!$city || $city == '') {

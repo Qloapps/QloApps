@@ -45,7 +45,7 @@
 									<a href="{$room_v['product_link']|escape:'htmlall':'UTF-8'}"><p class="rm_heading col-sm-12 col-md-7">{$room_v['name']|escape:'htmlall':'UTF-8'}</p></a>
 									{if !isset($restricted_country_mode) && !$PS_CATALOG_MODE && !$order_date_restrict}
 										<p class="rm_left col-sm-12 col-md-5" {if !empty($display_all_room_types) || $room_v['room_left'] > $warning_num} style="display:none"{/if}>
-											{l s='Hurry!'} <span class="remain_rm_qty">{$room_v['room_left']|escape:'htmlall':'UTF-8'}</span> {l s='rooms left'}
+											{l s='Hurry!'} <span class="remain_rm_qty">{$room_v['room_left']|escape:'htmlall':'UTF-8'}</span> {l s='%s left' sprintf=$room_v['selling_object_plural_name']}
 										</p>
 									{/if}
 								</div>
@@ -53,14 +53,38 @@
 							{block name='room_type_list_room_description'}
 								<div class="rm_desc">{$room_v['description_short']|truncate:190:"":true}&nbsp;<a class="view_more" href="{$room_v['product_link']|escape:'htmlall':'UTF-8'}">{l s='View More'}....</a></div>
 							{/block}
+							{block name='room_type_list_room_featured_features'}
+								{if !empty($room_v['featured_features'])}
+									<div class="row">
+										<div class="col-sm-12 room_featured_features">
+											{foreach from=$room_v['featured_features'] item=featured_feature}
+												<span class="room_featured_feature">
+													{if $featured_feature.logo_type == 'icon' && $featured_feature.logo}
+														<i class="{$featured_feature.logo|escape:'htmlall':'UTF-8'}"></i>
+													{else}
+														<img src="{$smarty.const._PS_IMG_}rf/{$featured_feature.logo_image|escape:'html':'UTF-8'}" alt="" onerror="this.style.display='none'" />
+													{/if}
+													{$featured_feature.value|escape:'htmlall':'UTF-8'}{if !$featured_feature@last} &nbsp;|{/if}
+												</span>
+											{/foreach}
+										</div>
+									</div>
+								{/if}
+							{/block}
 							<div class="room_features_cont">
 								<div class="row">
 									{block name='room_type_list_room_features'}
 										<div class="col-sm-12 col-md-5 col-lg-6">
-											{if !empty($room_v['feature'])}
+											{if !empty($room_v['featured_amenities'])}
 												<p class="rm_amenities_cont">
-													{foreach from=$room_v['feature'] key=feat_k item=feat_v}
-														<img title="{$feat_v.name|escape:'htmlall':'UTF-8'}" src="{$link->getMediaLink("`$feat_img_dir`{$feat_v.value}")|escape:'htmlall':'UTF-8'}" class="rm_amen">
+													{foreach from=$room_v['featured_amenities'] key=feat_k item=feat_v}
+														{if $feat_v.logo_type == 'icon' && $feat_v.logo}
+															<i class="{$feat_v.logo|escape:'htmlall':'UTF-8'} rm_amen" title="{$feat_v.name|escape:'htmlall':'UTF-8'}"></i>
+														{elseif $feat_v.logo_type == 'image' && $feat_v.logo}
+															<img title="{$feat_v.name|escape:'htmlall':'UTF-8'}"
+																 src="{$amenity_img_dir|escape:'htmlall':'UTF-8'}{$feat_v.logo|escape:'htmlall':'UTF-8'}"
+																 class="rm_amen" />
+														{/if}
 													{/foreach}
 												</p>
 											{/if}
@@ -118,7 +142,7 @@
 														{/if}
 														{block name='room_type_list_room_book_now_button'}
 															<div>
-																<a cat_rm_check_in="{$booking_date_from|escape:'htmlall':'UTF-8'}" cat_rm_check_out="{$booking_date_to|escape:'htmlall':'UTF-8'}" href="" rm_product_id="{$room_v['id_product']}" cat_rm_book_nm_days="{$num_days|escape:'htmlall':'UTF-8'}" data-id-product-attribute="0" data-id-product="{$room_v['id_product']|intval}" class="btn btn-default button button-medium ajax_add_to_cart_button"><span>{l s='Book Now'}</span></a>
+																<a cat_rm_check_in="{$booking_date_from|escape:'htmlall':'UTF-8'}" cat_rm_check_out="{$booking_date_to|escape:'htmlall':'UTF-8'}" href="{$link->getPageLink('cart')|escape:'html':'UTF-8'}?id_product={$room_v['id_product']}&date_from={$booking_date_from|escape:'htmlall':'UTF-8'}&date_to={$booking_date_to|escape:'htmlall':'UTF-8'}&add=1&token={$static_token}" rm_product_id="{$room_v['id_product']}" cat_rm_book_nm_days="{$num_days|escape:'htmlall':'UTF-8'}" data-id-product-attribute="0" data-id-product="{$room_v['id_product']|intval}" class="btn btn-default button button-medium btn_book_now_with_occupancy ajax_add_to_cart_button"><span>{l s='Book Now'}</span></a>
 															</div>
 														{/block}
 													</div>
@@ -152,8 +176,9 @@
 	{/foreach}
 {else}
 	<div class="noRoomsAvailAlert">
-		<span>{l s='No room available for this hotel!'}</span>
+		<span>{l s='No room available for this property!'}</span>
 	</div>
+	{hook h='displayNoRoomAvailableBlockAfter'}
 {/if}
 
 {block name='displayRoomTypeListAfter'}

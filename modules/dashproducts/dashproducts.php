@@ -36,7 +36,7 @@ class DashProducts extends Module
 	{
 		$this->name = 'dashproducts';
 		$this->tab = 'dashboard';
-		$this->version = '1.0.4';
+		$this->version = '1.0.5';
 		$this->author = 'PrestaShop';
 
 		$this->push_filename = _PS_CACHE_DIR_.'push/activity';
@@ -146,7 +146,7 @@ class DashProducts extends Module
 			array('title' => $this->l('Customer Name'), 'class' => 'text-left'),
 			array('title' => $this->l('Total Rooms'), 'class' => 'text-left'),
 			array('title' => $this->l('Order'), 'class' => 'text-left'),
-			array('title' => $this->l('Hotel'), 'class' => 'text-left'),
+			array('title' => $this->l('Property'), 'class' => 'text-left'),
 			array('title' => $this->l('Total').' '.$this->l('Tax excl.'), 'class' => 'text-left'),
 			array('title' => $this->l('Date'), 'class' => 'text-left'),
 			array('title' => $this->l('Status'), 'class' => 'text-left'),
@@ -235,7 +235,7 @@ class DashProducts extends Module
 			),
 			array(
 				'id' => 'category',
-				'title' => $this->l('Hotel'),
+				'title' => $this->l('Property'),
 				'class' => 'text-center',
 			),
 			array(
@@ -255,12 +255,11 @@ class DashProducts extends Module
 				hbd.`id_product`,
 				hbd.`room_type_name` AS `product_name`,
 				COUNT(hbd.`id_room`) AS `total`,
-				hbd.`total_price_tax_excl` AS `price`,
 				SUM(hbd.`total_price_tax_excl`) AS `sales`
 			FROM `'._DB_PREFIX_.'htl_booking_detail` hbd
 			LEFT JOIN `'._DB_PREFIX_.'orders` o ON (o.`id_order` = hbd.`id_order`)
 			WHERE o.`invoice_date` BETWEEN "'.pSQL($date_from).' 00:00:00" AND "'.pSQL($date_to).' 23:59:59"
-			AND o.`valid` = 1 AND hbd.`is_refunded` = 0.'.
+			AND o.`valid` = 1 AND hbd.`id` NOT IN ('.OrderReturn::getRefundedBookingIdsSubquery().')'.
 			(!is_null($id_hotel) ? HotelBranchInformation::addHotelRestriction($id_hotel, 'hbd') : '').'
 			GROUP BY hbd.`id_product`
 			ORDER BY `sales` DESC
@@ -285,8 +284,6 @@ class DashProducts extends Module
 				$img = ImageManager::thumbnail($path_to_image, 'product_mini_'.$product_obj->id.'.'.$this->context->controller->imageType, 45, $this->context->controller->imageType);
 			}
 
-			$productPrice = $product['price'];
-
 			$body[] = array(
 				array(
 					'id' => 'product',
@@ -297,8 +294,7 @@ class DashProducts extends Module
 					'id' => 'product',
 					'value' => '<a href="'.$this->context->link->getAdminLink('AdminProducts', true).
 						'&id_product='.$product_obj->id.'&updateproduct" target="_blank">'.
-						Tools::htmlentitiesUTF8($product['product_name']).'</a>'.
-						'<br/>'.Tools::displayPrice($productPrice),
+						Tools::htmlentitiesUTF8($product['product_name']).'</a>',
 					'class' => 'text-center'
 				),
 				array(
@@ -339,7 +335,7 @@ class DashProducts extends Module
 			),
 			array(
 				'id' => 'hotel',
-				'title' => $this->l('Hotel'),
+				'title' => $this->l('Property'),
 				'class' => 'text-center',
 			),
 			array(
@@ -448,7 +444,7 @@ class DashProducts extends Module
             ),
 			array(
 				'id' => 'reference',
-				'title' => $this->l('Hotel'),
+				'title' => $this->l('Property'),
 				'class' => 'text-center'
 			),
 			array(
@@ -568,7 +564,7 @@ class DashProducts extends Module
 		return Db::getInstance(_PS_USE_SQL_SLAVE_)->getValue(
 			'SELECT COUNT(hbd.`id_product`) AS `count`
 			FROM `'._DB_PREFIX_.'htl_booking_detail` hbd
-			WHERE hbd.`is_refunded` = 0 AND hbd.`is_back_order` = 0 AND hbd.`id_product` = '.(int)$id_product.'
+			WHERE hbd.`id` NOT IN ('.OrderReturn::getRefundedBookingIdsSubquery().') AND hbd.`is_back_order` = 0 AND hbd.`id_product` = '.(int)$id_product.'
 			AND hbd.`date_add` BETWEEN "'.pSQL($date_from).' 00:00:00" AND "'.pSQL($date_to).' 23:59:59"'
 		);
 	}
