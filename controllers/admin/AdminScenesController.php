@@ -212,7 +212,7 @@ class AdminScenesControllerCore extends AdminController
 
         $image_to_map_desc = '';
         $image_to_map_desc .= '<div class="help-block">'.$this->l('Format:').' JPG, GIF, PNG. '.$this->l('File size:').' '
-                .(Tools::getMaxUploadSize() / 1024).''.$this->l('Kb max.').' '
+                .(Tools::getMaxUploadSize((int)(Configuration::get('PS_LIMIT_UPLOAD_IMAGE_VALUE') * 1024 * 1024)) / 1024).''.$this->l('Kb max.').' '
                 .sprintf($this->l('If an image is too large, it will be reduced to %1$d x %2$dpx (width x height).'),
                 $large_scene_image_type['width'], $large_scene_image_type['height'])
                 .$this->l('If an image is deemed too small, a white background will be added in order to achieve the correct image size.').'<br />'.
@@ -251,7 +251,7 @@ class AdminScenesControllerCore extends AdminController
             $img_alt_desc = '';
             $img_alt_desc .= $this->l('If you want to use a thumbnail other than one generated from simply reducing the mapped image, please upload it here.')
                 .'<br />'.$this->l('Format:').' JPG, GIF, PNG. '
-                .$this->l('File size:').' '.(Tools::getMaxUploadSize() / 1024).''.$this->l('Kb max.').' '
+                .$this->l('File size:').' '.(Tools::getMaxUploadSize((int)(Configuration::get('PS_LIMIT_UPLOAD_IMAGE_VALUE') * 1024 * 1024)) / 1024).''.$this->l('Kb max.').' '
                 .sprintf($this->l('Automatically resized to %1$d x %2$dpx (width x height).'),
                 $thumb_scene_image_type['width'], $thumb_scene_image_type['height']).'.<br />'
                 .$this->l('Note: To change image dimensions, please change the \'m_scene_default\' image type settings to the desired size (in Back Office > Preferences > Images).');
