@@ -707,6 +707,10 @@ class OrderDetailControllerCore extends FrontController
                     // if all bookings are getting cancelled/Refunded then Cancel/Refund the order also
                     if ($objOrder->syncRefundStatus()) {
                         $response['order_cancelled'] = true;
+                    } else {
+                        // the order is not completely cancelled, the cancelled room may have been the
+                        // overbooked one, so set the status according to the remaining rooms
+                        $objOrder->syncPaymentStatus();
                     }
                 }
             }

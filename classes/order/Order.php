@@ -1927,74 +1927,212 @@ class OrderCore extends ObjectModel
     }
 
     /**
-     * Set the order status according to the due amount of the order:
-     * Awaiting payment / Partial payment accepted / Payment accepted, or their overbooking
-     * equivalents (Not paid / Partial / Paid) if the order is currently in an overbooking status.
-     * Orders in Awaiting remote payment / Remote payment accepted move between those two (Partial payment
-     * accepted in between). Orders in Processing in progress move to Partial / Complete payment once a
-     * payment is received. Orders in any other status (refunded, cancelled, no-show, error etc.) are left untouched.
+     * Set the order status according to the due amount of the order and the overbooking state of its rooms.
+     *
+     * The status group is decided from the order state at the time of the sync:
+     * - the order has an overbooked room: Overbooking Not paid / Partial / Paid;
+     * - no overbooked room and the order is in a remote payment status: Awaiting remote payment /
+     *   Partial payment accepted / Remote payment accepted;
+     * - no overbooked room and the order is in an overbooking status: the group the order was in before it
+     *   was overbooked (remote payment or normal);
+     * - otherwise: Awaiting payment / Partial payment accepted / Payment accepted.
+     * Orders in Processing in progress are kept as they are until some payment is received.
+     * Orders in any other status (refunded, cancelled, no-show, error etc.) are left untouched.
      *
      * @param bool $useEmail whether to email the customer about the change
      * @return bool whether the order status was actually changed
      */
     public function syncPaymentStatus($useEmail = false)
     {
-        // Payment level (awaiting / partial / complete) => order status, for the normal and the overbooking statuses
-        $normalStatusGroup = array(
-            'awaiting' => (int) Configuration::get('PS_OS_AWAITING_PAYMENT'),
-            'partial' => (int) Configuration::get('PS_OS_PARTIAL_PAYMENT_ACCEPTED'),
-            'complete' => (int) Configuration::get('PS_OS_PAYMENT_ACCEPTED'),
+        $statusGroups = $this->getPaymentStatusGroups();
+
+        // Only payment related statuses are synced, any other status is left untouched
+        $currentGroupKey = $this->getPaymentStatusGroupKey((int) $this->current_state);
+
+        // Processing in progress is an in-flight status, it is kept as it is until some payment is received
+        $isInFlight = ((int) $this->current_state == (int) Configuration::get('PS_OS_PROCESSING'));
+        if ($isInFlight) {
+            if (Tools::ps_round($this->total_paid_real, _PS_PRICE_COMPUTE_PRECISION_) <= 0) {
+                return false;
+            }
+            $currentGroupKey = 'normal';
+        }
+
+        if (!$currentGroupKey) {
+            return false;
+        }
+
+        $idOrderState = $this->getPaymentLevelStatus(
+            $statusGroups[$this->getPaymentStatusGroupToApply($currentGroupKey)]
         );
-        $paymentStatusGroups = array(
-            $normalStatusGroup,
-            array(
+
+        return $this->changeStatusFromPaymentSync($idOrderState, $useEmail);
+    }
+
+    /**
+     * Set the order status according to its refund state if the order is completely refunded, cancelled
+     * or no-show, otherwise according to its due amount and overbooking state.
+     * To be called after any change which may impact the order status (order edit, room reallocation/swap,
+     * overbooking resolution, room status change, refund etc.).
+     *
+     * @param bool $useEmail whether to email the customer about the change
+     * @return bool whether the order status was actually changed
+     */
+    public function syncOrderStatus($useEmail = false)
+    {
+        if ($this->getOrderCompleteRefundStatus()) {
+            return $this->syncRefundStatus($useEmail);
+        }
+
+        return $this->syncPaymentStatus($useEmail);
+    }
+
+    /**
+     * Get the payment related order statuses by group (normal, overbooking, remote payment) and payment level
+     * (awaiting, partial, complete).
+     *
+     * @return array
+     */
+    protected function getPaymentStatusGroups()
+    {
+        return array(
+            'normal' => array(
+                'awaiting' => (int) Configuration::get('PS_OS_AWAITING_PAYMENT'),
+                'partial' => (int) Configuration::get('PS_OS_PARTIAL_PAYMENT_ACCEPTED'),
+                'complete' => (int) Configuration::get('PS_OS_PAYMENT_ACCEPTED'),
+            ),
+            'overbooking' => array(
                 'awaiting' => (int) Configuration::get('PS_OS_OVERBOOKING_UNPAID'),
                 'partial' => (int) Configuration::get('PS_OS_OVERBOOKING_PARTIAL_PAID'),
                 'complete' => (int) Configuration::get('PS_OS_OVERBOOKING_PAID'),
             ),
             // there is no partial remote payment status, so the normal partial payment status is used
-            array(
+            'remote' => array(
                 'awaiting' => (int) Configuration::get('PS_OS_AWAITING_REMOTE_PAYMENT'),
                 'partial' => (int) Configuration::get('PS_OS_PARTIAL_PAYMENT_ACCEPTED'),
                 'complete' => (int) Configuration::get('PS_OS_REMOTE_PAYMENT_ACCEPTED'),
             ),
         );
+    }
 
-        // Only payment related statuses are synced, any other status is left untouched
-        $statusGroup = false;
-        foreach ($paymentStatusGroups as $group) {
-            if ($this->current_state && in_array((int) $this->current_state, $group)) {
-                $statusGroup = $group;
-                break;
+    /**
+     * Get the key of the payment status group an order status belongs to.
+     * Partial payment accepted is shared by the normal and the remote groups and is returned as normal.
+     *
+     * @param int $idOrderState
+     * @return string|false group key (normal, overbooking, remote) or false if the status is not a payment status
+     */
+    protected function getPaymentStatusGroupKey($idOrderState)
+    {
+        if (!$idOrderState) {
+            return false;
+        }
+
+        foreach ($this->getPaymentStatusGroups() as $groupKey => $group) {
+            if (in_array((int) $idOrderState, $group)) {
+                return $groupKey;
             }
         }
 
-        // Processing in progress is an in-flight status, it moves to the normal payment statuses
-        // once some payment is received and is kept as it is until then
-        $isInFlight = ((int) $this->current_state == (int) Configuration::get('PS_OS_PROCESSING'));
-        if ($isInFlight) {
-            $statusGroup = $normalStatusGroup;
+        return false;
+    }
+
+    /**
+     * Decide the payment status group to apply to the order, according to its current rooms and status.
+     *
+     * @param string $currentGroupKey payment status group the order is currently in
+     * @return string group key (normal, overbooking, remote)
+     */
+    protected function getPaymentStatusGroupToApply($currentGroupKey)
+    {
+        if ($this->hasOverbookedRooms()) {
+            return 'overbooking';
         }
 
-        if (!$statusGroup) {
-            return false;
+        if ($currentGroupKey == 'remote') {
+            return 'remote';
         }
 
+        if ($currentGroupKey == 'overbooking') {
+            return $this->getPaymentStatusGroupBeforeOverbooking();
+        }
+
+        return 'normal';
+    }
+
+    /**
+     * Check if the order has overbooked rooms which are not cancelled or refunded.
+     *
+     * @return bool
+     */
+    public function hasOverbookedRooms()
+    {
+        $objHotelBookingDetail = new HotelBookingDetail();
+
+        return (bool) $objHotelBookingDetail->getOverbookedRooms((int) $this->id, 0, '', '', 0, 1);
+    }
+
+    /**
+     * Get the payment status group (normal or remote) the order was in before it was moved to an overbooking
+     * status the last time, from the order history.
+     *
+     * @return string group key (normal, remote)
+     */
+    protected function getPaymentStatusGroupBeforeOverbooking()
+    {
+        $history = Db::getInstance()->executeS(
+            'SELECT `id_order_state` FROM `'._DB_PREFIX_.'order_history`
+            WHERE `id_order` = '.(int) $this->id.'
+            ORDER BY `date_add` ASC, `id_order_history` ASC'
+        );
+
+        $groupBeforeOverbooking = 'normal';
+        $previousGroupKey = false;
+        if ($history) {
+            foreach ($history as $row) {
+                $groupKey = $this->getPaymentStatusGroupKey((int) $row['id_order_state']);
+                // the order enters the overbooking group, keep the group it was in before
+                if ($groupKey == 'overbooking' && $previousGroupKey != 'overbooking') {
+                    $groupBeforeOverbooking = ($previousGroupKey == 'remote') ? 'remote' : 'normal';
+                }
+                $previousGroupKey = $groupKey;
+            }
+        }
+
+        return $groupBeforeOverbooking;
+    }
+
+    /**
+     * Get the status of a payment status group matching the paid amount of the order:
+     * nothing paid => awaiting, less than the order total => partial, otherwise => complete.
+     *
+     * @param array $statusGroup statuses by payment level (awaiting, partial, complete)
+     * @return int
+     */
+    protected function getPaymentLevelStatus($statusGroup)
+    {
         // getTotalPaid() rounds to 2 decimals, so use total_paid_real to compare at the configured precision
         $totalPaid = Tools::ps_round($this->total_paid_real, _PS_PRICE_COMPUTE_PRECISION_);
         $orderTotal = Tools::ps_round($this->getOrderTotal(), _PS_PRICE_COMPUTE_PRECISION_);
-        if ($isInFlight && $totalPaid <= 0) {
-            return false;
-        }
 
         if ($totalPaid <= 0 && $orderTotal > 0) {
-            $idOrderState = $statusGroup['awaiting'];
+            return (int) $statusGroup['awaiting'];
         } elseif ($totalPaid < $orderTotal) {
-            $idOrderState = $statusGroup['partial'];
-        } else {
-            $idOrderState = $statusGroup['complete'];
+            return (int) $statusGroup['partial'];
         }
 
+        return (int) $statusGroup['complete'];
+    }
+
+    /**
+     * Change the order status decided from the payments already received, without adding any remaining payment.
+     *
+     * @param int $idOrderState
+     * @param bool $useEmail whether to email the customer about the change
+     * @return bool whether the order status was actually changed
+     */
+    protected function changeStatusFromPaymentSync($idOrderState, $useEmail = false)
+    {
         if (!$idOrderState || $idOrderState == (int) $this->current_state) {
             return false;
         }
@@ -3190,7 +3328,8 @@ class OrderCore extends ObjectModel
      * to Assigned or Checked-in.
      *
      * Paid amount 0 => Awaiting payment, less than order total => Partial payment
-     * accepted, otherwise => Payment accepted.
+     * accepted, otherwise => Payment accepted. If a room of the order is still overbooked,
+     * the overbooking statuses (Not paid / Partial / Paid) are used instead.
      *
      * @param bool $useEmail whether to email the customer about the change
      * @return bool whether the order status was actually changed
@@ -3209,22 +3348,11 @@ class OrderCore extends ObjectModel
             return false;
         }
 
-        $totalPaid = $this->getTotalPaid();
-        if ($totalPaid <= 0) {
-            $idOrderState = Configuration::get('PS_OS_AWAITING_PAYMENT');
-        } elseif ($totalPaid < $this->getOrderTotal()) {
-            $idOrderState = Configuration::get('PS_OS_PARTIAL_PAYMENT_ACCEPTED');
-        } else {
-            $idOrderState = Configuration::get('PS_OS_PAYMENT_ACCEPTED');
-        }
+        // overbooking statuses if a reverted room is still overbooked, otherwise the normal payment statuses
+        $statusGroups = $this->getPaymentStatusGroups();
+        $idOrderState = $this->getPaymentLevelStatus($statusGroups[$this->getPaymentStatusGroupToApply('normal')]);
 
-        $objOrderHistory = new OrderHistory();
-        $objOrderHistory->id_order = (int) $this->id;
-        $objOrderHistory->id_employee = isset(Context::getContext()->employee->id) ? (int) Context::getContext()->employee->id : 0;
-        $objOrderHistory->changeIdOrderState($idOrderState, $this, !$this->hasInvoice());
-        $useEmail ? $objOrderHistory->addWithemail() : $objOrderHistory->add();
-
-        return true;
+        return $this->changeStatusFromPaymentSync($idOrderState, $useEmail);
     }
 
     public function getWsBookings()

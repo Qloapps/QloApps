@@ -6258,13 +6258,8 @@ class AdminOrdersControllerCore extends AdminController
      */
     public function updateOrderStatusOnOrderChange($objOrder)
     {
-        // If order is completely refunded or cancelled then change the order state
-        if ($objOrder->getOrderCompleteRefundStatus()) {
-            $objOrder->syncRefundStatus(false);
-        } else {
-            // set the order status according to the due amount of the changed order
-            $objOrder->syncPaymentStatus();
-        }
+        // set the order status according to the refund state, due amount and overbooked rooms of the changed order
+        $objOrder->syncOrderStatus(false);
     }
 
     public function ajaxProcessLoadProductInformation()
@@ -9234,7 +9229,11 @@ class AdminOrdersControllerCore extends AdminController
                             // status alone, independent of whether the underlying refund
                             // request has actually been approved yet
                             $order = new Order($order->id);
-                            $order->syncRefundStatus();
+                            if (!$order->syncRefundStatus()) {
+                                // the order is not completely No-show/Cancelled, the room may have been
+                                // the overbooked one, so set the status according to the remaining rooms
+                                $order->syncPaymentStatus();
+                            }
                         }
                         $success = $statusChanged;
                     } else {

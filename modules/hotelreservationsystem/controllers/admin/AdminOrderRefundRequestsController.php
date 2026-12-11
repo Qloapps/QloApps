@@ -554,7 +554,12 @@ class AdminOrderRefundRequestsController extends ModuleAdminController
                     // is already at that state — e.g. already bumped by a No-show/Cancelled
                     // room-status change before this request was ever approved)
                     if ($objRefundState->refunded) {
-                        $objOrder->syncRefundStatus();
+                        $objOrder = new Order($objOrder->id);
+                        if (!$objOrder->syncRefundStatus()) {
+                            // the order is not completely refunded, the refunded room may have been the
+                            // overbooked one, so set the status according to the remaining rooms
+                            $objOrder->syncPaymentStatus();
+                        }
                     }
 
                     // E-mail params

@@ -2547,8 +2547,6 @@ class HotelBookingDetail extends ObjectModel
                     OrderTaxDetail::hardDeleteForBooking($idHotelBooking, array());
                 }
 
-                // set the order status according to the due amount of the changed order
-                $objOrder->syncPaymentStatus();
                 // ===============================================================
                 // END Delete Process of the old booking
                 // ===============================================================
@@ -2582,6 +2580,11 @@ class HotelBookingDetail extends ObjectModel
             }
 
             if ($result && $reallocatedBookingId) {
+                // the order total and the overbooked rooms may have changed, so set the order status accordingly
+                if (Validate::isLoadedObject($objOrder = new Order($objectHotelBookingFrom->id_order))) {
+                    $objOrder->syncOrderStatus();
+                }
+
                 Hook::exec(
                     'actionRoomReallocateAfter',
                     array(
@@ -2706,6 +2709,13 @@ class HotelBookingDetail extends ObjectModel
             $result &= $objHotelBookingFrom->save();
             $result &= $objHotelBookingTo->save();
             if ($result) {
+                // the overbooked room may have moved to another order, so set the status of both orders accordingly
+                foreach (array_unique(array((int) $objHotelBookingFrom->id_order, (int) $objHotelBookingTo->id_order)) as $idOrder) {
+                    if (Validate::isLoadedObject($objOrder = new Order($idOrder))) {
+                        $objOrder->syncOrderStatus();
+                    }
+                }
+
                 Hook::exec(
                     'actionRoomSwapAfter',
                     array(
@@ -3935,25 +3945,9 @@ class HotelBookingDetail extends ObjectModel
                             $result = true;
                         }
 
-                        // After all overbookings are resolved we can update the status of the order
-                        if (count($resolvableOverbookings) == $totalOverBookedInOrder) {
-                            $objOrder = new Order($idOrder);
-                            $idOrderState = 0;
-                            if ($objOrder->current_state == Configuration::get('PS_OS_OVERBOOKING_PAID')) {
-                                $idOrderState = Configuration::get('PS_OS_PAYMENT_ACCEPTED');
-                            } elseif ($objOrder->current_state == Configuration::get('PS_OS_OVERBOOKING_PARTIAL_PAID')) {
-                                $idOrderState = Configuration::get('PS_OS_PARTIAL_PAYMENT_ACCEPTED');
-                            } elseif ($objOrder->current_state == Configuration::get('PS_OS_OVERBOOKING_UNPAID')) {
-                                $idOrderState = Configuration::get('PS_OS_AWAITING_PAYMENT');
-                            }
-
-                            // if we have order state to change
-                            if ($idOrderState) {
-                                $objOrderHistory = new OrderHistory();
-                                $objOrderHistory->id_order = (int)$idOrder;
-                                $objOrderHistory->changeIdOrderState((int)$idOrderState, $objOrder, true);
-                                $objOrderHistory->add();
-                            }
+                        // set the order status according to the overbooked rooms still left in the order
+                        if ($resolvableOverbookings && Validate::isLoadedObject($objOrder = new Order($idOrder))) {
+                            $objOrder->syncOrderStatus();
                         }
                     }
                 }
