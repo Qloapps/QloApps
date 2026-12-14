@@ -31,12 +31,14 @@ class QloCMConnector extends Module
 {
     public static $idBookingCm = null;
     const CM_BOOKING_LIST_TAB_CLASS = 'AdminQloappsChannelManagerConnector';
+    const CM_PARENT_TAB_CLASS = 'AdminQloappsChannelManager';
+    const CM_CONFIGURATION_TAB_CLASS = 'AdminQloappsChannelManagerConfiguration';
 
     public function __construct()
     {
         $this->name = 'qlocmconnector';
         $this->tab = 'analytics_stats';
-        $this->version = '7.0.0';
+        $this->version = '7.0.1';
         $this->author = 'Webkul';
         $this->bootstrap = true;
         $this->secure_key = Tools::encrypt($this->name);
@@ -313,7 +315,7 @@ class QloCMConnector extends Module
                 $oldStatus = (int)$oldRoom->id_status;
                 $newStatus = isset($newRoomInfo['id_status']) ? (int)$newRoomInfo['id_status'] : $oldStatus;
 
-                if (($newStatus !== HotelRoomInformation::STATUS_TEMPORARY_INACTIVE) && ($oldStatus !== $newStatus)) {
+                if ($oldStatus !== $newStatus) {
                     $roomInfoArray = $objHotelRoomInfo->getHotelRoomInfoByProductId((int)$oldRoom->id_product);
                     $maxBookingOffset = HotelOrderRestrictDate::getMaxOrderDate((int)$roomInfoArray[0]['id_hotel']);
 
@@ -1140,7 +1142,7 @@ class QloCMConnector extends Module
     public function hookDisplayBackOfficeHeader()
     {
         // Loaded on every BO page (not gated on controller_name) — the tab's menu icon
-        // (.icon-AdminQloappsChannelManagerConnector) renders in the persistent sidebar
+        // (.icon-AdminQloappsChannelManager) renders in the persistent sidebar
         // menu across all admin pages, not just this controller's own page.
         $this->context->controller->addCSS($this->_path.'views/css/admin/admin_tab_logo.css');
     }
@@ -1167,16 +1169,18 @@ class QloCMConnector extends Module
 
     public function callInstallTab()
     {
-        return $this->installTab(self::CM_BOOKING_LIST_TAB_CLASS, 'Channel Manager');
+        return $this->installTab(self::CM_PARENT_TAB_CLASS, 'Channel Manager')
+            && $this->installTab(self::CM_BOOKING_LIST_TAB_CLASS, 'Bookings', self::CM_PARENT_TAB_CLASS)
+            && $this->installTab(self::CM_CONFIGURATION_TAB_CLASS, 'Configuration', self::CM_PARENT_TAB_CLASS);
     }
 
     public function installTab($class_name, $tab_name, $tab_parent_name = false, $need_tab = true)
     {
-        // Defensive: remove any existing Tab row with this class_name first (leftover from the
-        // old qlochannelmanagerconnector module, or a previous partial install/upgrade run) so we
-        // never end up with two rows sharing the same class_name.
-        if ($existingIdTab = (int) Tab::getIdFromClassName($class_name)) {
-            $existingTab = new Tab($existingIdTab);
+        $existingIdTabs = Db::getInstance()->executeS(
+            'SELECT id_tab FROM `'._DB_PREFIX_.'tab` WHERE class_name = "'.pSQL($class_name).'"'
+        );
+        foreach ($existingIdTabs as $existingIdTabRow) {
+            $existingTab = new Tab((int) $existingIdTabRow['id_tab']);
             if (Validate::isLoadedObject($existingTab)) {
                 $existingTab->delete();
             }
