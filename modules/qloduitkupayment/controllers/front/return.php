@@ -40,6 +40,15 @@ class QloDuitkuPaymentReturnModuleFrontController extends ModuleFrontController
                 $idCart = (int) end($orderResponse);
                 $objCart = new Cart((int) $idCart);
 
+                // Continue only for a return link created by this shop for this payment, opened by the cart owner
+                if (!Validate::isLoadedObject($objCart)
+                    || !$this->module->isValidReturnToken(Tools::getValue('qdp_token'), $idCart, $merchantOrderId)
+                    || !$this->module->isCartOwner($objCart, $this->context)
+                ) {
+                    $this->module->logger->log('Return link not accepted for merchantOrderId ' . $merchantOrderId, FileLogger::ERROR);
+                    $this->redirectToPaymentPendingPage();
+                }
+
                 $objCustomer = new Customer((int) $objCart->id_customer);
                 $id_currency = $objCart->id_currency;
                 if ($objCart->is_advance_payment) {
@@ -113,6 +122,14 @@ class QloDuitkuPaymentReturnModuleFrontController extends ModuleFrontController
                         $statusCode = isset($statusResponse['response']['statusCode']) ? $statusResponse['response']['statusCode'] : null;
 
                         if ($statusResponse['status'] === true && ($statusCode == '00' || $statusCode == '01')) {
+                            $invoiceAmount = isset($statusResponse['response']['amount']) ? $statusResponse['response']['amount'] : null;
+                            if (!$this->module->isInvoiceAmountMatching($invoiceAmount, $cartTotalAmount)) {
+                                // The order is left to the Duitku payment notification
+                                $this->module->logger->log('Invoice amount does not match the cart total for merchantOrderId ' . $merchantOrderId, FileLogger::ERROR);
+                                $objDuitkuTransaction->removeCartLock($idCart);
+                                $this->redirectToPaymentPendingPage();
+                            }
+
                             if ($this->module->validateOrder(
                                 (int) $idCart,
                                 $orderStatus,
@@ -156,5 +173,14 @@ class QloDuitkuPaymentReturnModuleFrontController extends ModuleFrontController
             $this->module->logger->log('Order transaction failed: ' . $response['reference'], FileLogger::ERROR);
             Tools::redirect($this->context->link->getModuleLink('qloduitkupayment', 'error', array('auth_error' => 1)));
         }
+    }
+
+    /**
+     * Redirect to the page telling the customer that the booking could not be confirmed on return.
+     * Used when the return cannot be processed here; the Duitku payment notification still updates the order.
+     */
+    protected function redirectToPaymentPendingPage()
+    {
+        Tools::redirect($this->context->link->getModuleLink('qloduitkupayment', 'error', array('payment_pending' => 1)));
     }
 }

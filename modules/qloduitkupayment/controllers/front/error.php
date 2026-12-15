@@ -35,6 +35,11 @@ class QloDuitkuPaymentErrorModuleFrontController extends ModuleFrontController
             $this->setTemplate('validation_error.tpl');
         } else if (Tools::getValue('auth_error')) {
             $this->setTemplate('auth_error.tpl');
+        } else if (Tools::getValue('payment_pending')) {
+            $this->context->smarty->assign(array(
+                'is_customer_logged' => $this->context->customer->isLogged(),
+            ));
+            $this->setTemplate('payment_pending.tpl');
         } else {
             Tools::redirect($this->context->link->getPageLink('order-opc', true, null) . '?duitku_err=1');
         }
