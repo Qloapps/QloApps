@@ -221,7 +221,7 @@ class QcmcAri extends QmkWebService
                                         'date_from' => $startDate,
                                         'date_to' => $endDate,
                                     ];
-                                } else if ($unavailableDetail['id_status'] == HotelRoomInformation::STATUS_TEMPORARY_INACTIVE
+                                } else if ($unavailableDetail['id_status'] == HotelRoomInformation::STATUS_ACTIVE
                                     && $unavailableDetail['date_from'] && $unavailableDetail['date_to']
                                 ) {
                                     $unAvailableRooms[] = [
