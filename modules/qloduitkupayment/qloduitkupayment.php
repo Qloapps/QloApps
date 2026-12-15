@@ -404,7 +404,11 @@ class QloDuitkuPayment extends PaymentModule
         $phone = $this->getCustomerPhone($customer, $cart->id_address_delivery);
 
         $callbackUrl = $this->context->link->getModuleLink('qloduitkupayment', 'callback');
-        $returnUrl = $this->context->link->getModuleLink('qloduitkupayment', 'return');
+        $returnUrl = $this->context->link->getModuleLink(
+            'qloduitkupayment',
+            'return',
+            array('qdp_token' => $this->getReturnToken($cart->id, $merchantOrderId))
+        );
         $expiryPeriod = (int) Configuration::get('QDP_DUITKU_PAYMENT_EXPIRYPERIOD');
 
         $customerVaName = $customer->firstname . ' ' . $customer->lastname;
@@ -472,6 +476,93 @@ class QloDuitkuPayment extends PaymentModule
             QdpDuitkuTransaction::QDP_CURL_REQUEST_TYPE_POST,
             $params
         );
+    }
+
+    /**
+     * Build the token added to the Duitku return link of a payment.
+     * The token is signed with the merchant API key, so only links created by this shop are accepted on return.
+     *
+     * @param int $idCart
+     * @param string $merchantOrderId
+     *
+     * @return string
+     */
+    public function getReturnToken($idCart, $merchantOrderId)
+    {
+        return hash_hmac(
+            'sha256',
+            'return|' . (int) $idCart . '|' . (string) $merchantOrderId,
+            (string) Configuration::get('QDP_DUITKU_PAYMENT_API_KEY')
+        );
+    }
+
+    /**
+     * Check the token of a Duitku return link against the cart and the Duitku order id.
+     *
+     * @param string $token
+     * @param int $idCart
+     * @param string $merchantOrderId
+     *
+     * @return bool
+     */
+    public function isValidReturnToken($token, $idCart, $merchantOrderId)
+    {
+        if (!is_string($token) || $token === '' || !(int) $idCart || !is_string($merchantOrderId) || $merchantOrderId === '') {
+            return false;
+        }
+
+        return hash_equals($this->getReturnToken($idCart, $merchantOrderId), $token);
+    }
+
+    /**
+     * Check that the cart belongs to the current visitor: the cart of the current
+     * browser session, or a cart of the logged in customer (guest checkout included).
+     *
+     * @param Cart $objCart
+     * @param Context|null $context
+     *
+     * @return bool
+     */
+    public function isCartOwner($objCart, $context = null)
+    {
+        if (!$context) {
+            $context = Context::getContext();
+        }
+
+        if (!Validate::isLoadedObject($objCart)) {
+            return false;
+        }
+
+        if (isset($context->cookie->id_cart)
+            && (int) $context->cookie->id_cart
+            && (int) $context->cookie->id_cart === (int) $objCart->id
+        ) {
+            return true;
+        }
+
+        return (int) $objCart->id_customer
+            && isset($context->customer)
+            && Validate::isLoadedObject($context->customer)
+            && $context->customer->isLogged(true)
+            && (int) $context->customer->id === (int) $objCart->id_customer;
+    }
+
+    /**
+     * Check that the amount of a Duitku invoice is the amount sent for the cart.
+     * Duitku amounts have no decimals, so both values are compared rounded, as sent when the payment starts.
+     *
+     * @param mixed $invoiceAmount
+     * @param float $cartTotalAmount
+     *
+     * @return bool
+     */
+    public function isInvoiceAmountMatching($invoiceAmount, $cartTotalAmount)
+    {
+        if (!is_numeric($invoiceAmount)) {
+            return false;
+        }
+
+        return (int) round((float) $invoiceAmount) === (int) round((float) $cartTotalAmount);
     }
 
     private function getCustomerPhone($customer, $addressId)
