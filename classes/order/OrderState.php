@@ -111,6 +111,16 @@ class OrderStateCore extends ObjectModel
     const FLAG_SHIPPED        = 8;  /* 01000 */
     const FLAG_PAID        = 16; /* 10000 */
 
+    /* Payment status groups used to sync the order status with the paid amount */
+    const PAYMENT_STATUS_GROUP_NORMAL = 1;
+    const PAYMENT_STATUS_GROUP_OVERBOOKING = 2;
+    const PAYMENT_STATUS_GROUP_REMOTE = 3;
+
+    /* Payment levels of a payment status group */
+    const PAYMENT_LEVEL_AWAITING = 1;
+    const PAYMENT_LEVEL_PARTIAL = 2;
+    const PAYMENT_LEVEL_COMPLETE = 3;
+
     /**
     * Get all available order statuses
     *
