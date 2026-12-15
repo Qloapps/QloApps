@@ -6245,7 +6245,8 @@ class AdminOrdersControllerCore extends AdminController
             $order = new Order(Tools::getValue('id_order'));
         }
 
-        $this->updateOrderStatusOnOrderChange($order);
+        // set the order status according to the refund state, due amount and overbooked rooms of the changed order
+        $order->syncOrderStatus(false);
 
         // load updated object
         $order = new Order(Tools::getValue('id_order'));
@@ -6255,10 +6256,13 @@ class AdminOrdersControllerCore extends AdminController
 
     /**
      * This function is called to manage order status when order is changed
+     *
+     * @deprecated since 1.8.1 use Order::syncOrderStatus() instead
      */
     public function updateOrderStatusOnOrderChange($objOrder)
     {
-        // set the order status according to the refund state, due amount and overbooked rooms of the changed order
+        Tools::displayAsDeprecated();
+
         $objOrder->syncOrderStatus(false);
     }
 
