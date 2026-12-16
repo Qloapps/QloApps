@@ -2711,6 +2711,8 @@ class AdminOrdersControllerCore extends AdminController
                         if (isset($order_invoice) && $order_invoice->id) {
                             $order_invoice->recomputeTotalsFromLines();
                         }
+
+                        $this->sendChangedNotification($order);
                     }
 
                     Tools::redirectAdmin(self::$currentIndex.'&id_order='.$order->id.'&vieworder&conf=4&token='.$this->token);
@@ -2891,6 +2893,7 @@ class AdminOrdersControllerCore extends AdminController
                         }
 
                         if ($res) {
+                            $this->sendChangedNotification($order);
                             Tools::redirectAdmin(self::$currentIndex.'&id_order='.$order->id.'&vieworder&conf=4&token='.$this->token);
                         } else {
                             $this->errors[] = Tools::displayError('An error occurred during the OrderCartRule creation');
@@ -6248,8 +6251,8 @@ class AdminOrdersControllerCore extends AdminController
         // set the order status according to the refund state, due amount and overbooked rooms of the changed order
         $order->syncOrderStatus(false);
 
-        // load updated object
-        $order = new Order(Tools::getValue('id_order'));
+        // load updated object (not every request of an order change posts id_order)
+        $order = new Order((int) $order->id);
 
         Hook::exec('actionOrderEdited', array('order' => $order));
     }
@@ -8940,6 +8943,10 @@ class AdminOrdersControllerCore extends AdminController
                     if (isset($objOrderInvoice) && $objOrderInvoice->id) {
                         $objOrderInvoice->recomputeTotalsFromLines();
                     }
+
+                    if ($res) {
+                        $this->sendChangedNotification($order);
+                    }
                 }
                 if ($res) {
                     $response['service_panel']= $servicesBlock = $this->processRenderServicesPanel(
@@ -9413,6 +9420,8 @@ class AdminOrdersControllerCore extends AdminController
                 OrderTaxDetail::applyForOrder($idOrder, $idEmployee, $autoMsgLabel, $idsHtlBooking, $idsServiceProductOrderDetail),
                 $messagesByResult
             );
+            // the order total has changed, so the order status must follow the new due amount
+            $this->sendChangedNotification(new Order($idOrder));
         }
 
         die(Tools::jsonEncode(array(
@@ -9458,6 +9467,8 @@ class AdminOrdersControllerCore extends AdminController
                 OrderTaxDetail::exemptForOrder($idOrder, $idEmployee, $note, $autoMsgLabel, $remarkLabel, $idsHtlBooking, $idsServiceProductOrderDetail),
                 $messagesByResult
             );
+            // the order total has changed, so the order status must follow the new due amount
+            $this->sendChangedNotification(new Order($idOrder));
         }
 
         die(Tools::jsonEncode(array(
