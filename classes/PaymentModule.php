@@ -768,6 +768,14 @@ abstract class PaymentModuleCore extends Module
                     $normalProducts = array();
                     // variable to check max overbookings are created in the room in any date of the booking duration
                     $maxOverbookingCount = 0;
+
+                    // Orders created at the same time must not get the same room: the room availability check and the
+                    // room booking save below are done by one order at a time (lock released after the room bookings).
+                    // The query cache is not used, so that every order of the cart really takes the lock.
+                    $roomBookingLock = pSQL('qlo_room_booking_'.md5(_DB_NAME_._DB_PREFIX_));
+                    if (!Db::getInstance()->getValue('SELECT GET_LOCK(\''.$roomBookingLock.'\', 30)', false)) {
+                        PrestaShopLogger::addLog('PaymentModule::validateOrder - Room booking lock not acquired, room availability is checked without it', 2, null, 'Cart', (int)$id_cart, true);
+                    }
                     foreach ($order->product_list as $product) {
                         $idProduct = $product['id_product'];
                         $cartBookingData = $objCartBookingData->getOnlyCartBookingData(
@@ -933,6 +941,7 @@ abstract class PaymentModuleCore extends Module
                                     }
                                 }
                                 if (!$objBookingDetail->save()) {
+                                    Db::getInstance()->getValue('SELECT RELEASE_LOCK(\''.$roomBookingLock.'\')', false);
                                     PrestaShopLogger::addLog('PaymentModule::validateOrder - Cannot save Booking Detail', 3, null, 'Cart', (int)$id_cart, true);
                                     throw new PrestaShopException('Can\'t save Booking Detail');
                                 }
@@ -969,6 +978,8 @@ abstract class PaymentModuleCore extends Module
                             $normalProducts[] = $product;
                         }
                     }
+                    // the room bookings of this order are saved, other orders can check the room availability now
+                    Db::getInstance()->getValue('SELECT RELEASE_LOCK(\''.$roomBookingLock.'\')', false);
 
                     if (!empty($normalProducts)) {
                         $objServiceProductCartDetail = new ServiceProductCartDetail();
