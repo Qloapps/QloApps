@@ -770,11 +770,26 @@ abstract class PaymentModuleCore extends Module
                     $maxOverbookingCount = 0;
 
                     // Orders created at the same time must not get the same room: the room availability check and the
-                    // room booking save below are done by one order at a time (lock released after the room bookings).
-                    // The query cache is not used, so that every order of the cart really takes the lock.
-                    $roomBookingLock = pSQL('qlo_room_booking_'.md5(_DB_NAME_._DB_PREFIX_));
-                    if (!Db::getInstance()->getValue('SELECT GET_LOCK(\''.$roomBookingLock.'\', 30)', false)) {
-                        PrestaShopLogger::addLog('PaymentModule::validateOrder - Room booking lock not acquired, room availability is checked without it', 2, null, 'Cart', (int)$id_cart, true);
+                    // room booking save below are done by one order at a time for each hotel of the order (one lock per
+                    // hotel, released after the room bookings), orders of other hotels do not wait.
+                    // Locks are taken in ascending hotel id order, so two orders never wait for each other.
+                    // The query cache is not used, so that every order of the cart really takes the locks.
+                    $idHotels = array();
+                    foreach ($order->product_list as $product) {
+                        if ($roomTypeInfo = $objRoomType->getRoomTypeInfoByIdProduct($product['id_product'], $idLang)) {
+                            $idHotels[] = (int) $roomTypeInfo['id_hotel'];
+                        }
+                    }
+                    $idHotels = array_unique($idHotels);
+                    sort($idHotels);
+                    $roomBookingLocks = array();
+                    foreach ($idHotels as $idHotel) {
+                        $lockName = pSQL('qlo_room_booking_'.substr(md5(_DB_NAME_._DB_PREFIX_), 0, 16).'_'.$idHotel);
+                        if (Db::getInstance()->getValue('SELECT GET_LOCK(\''.$lockName.'\', 30)', false)) {
+                            $roomBookingLocks[] = $lockName;
+                        } else {
+                            PrestaShopLogger::addLog('PaymentModule::validateOrder - Room booking lock of hotel '.$idHotel.' not acquired, room availability is checked without it', 2, null, 'Cart', (int)$id_cart, true);
+                        }
                     }
                     foreach ($order->product_list as $product) {
                         $idProduct = $product['id_product'];
@@ -941,7 +956,9 @@ abstract class PaymentModuleCore extends Module
                                     }
                                 }
                                 if (!$objBookingDetail->save()) {
-                                    Db::getInstance()->getValue('SELECT RELEASE_LOCK(\''.$roomBookingLock.'\')', false);
+                                    foreach ($roomBookingLocks as $lockName) {
+                                        Db::getInstance()->getValue('SELECT RELEASE_LOCK(\''.$lockName.'\')', false);
+                                    }
                                     PrestaShopLogger::addLog('PaymentModule::validateOrder - Cannot save Booking Detail', 3, null, 'Cart', (int)$id_cart, true);
                                     throw new PrestaShopException('Can\'t save Booking Detail');
                                 }
@@ -979,7 +996,9 @@ abstract class PaymentModuleCore extends Module
                         }
                     }
                     // the room bookings of this order are saved, other orders can check the room availability now
-                    Db::getInstance()->getValue('SELECT RELEASE_LOCK(\''.$roomBookingLock.'\')', false);
+                    foreach ($roomBookingLocks as $lockName) {
+                        Db::getInstance()->getValue('SELECT RELEASE_LOCK(\''.$lockName.'\')', false);
+                    }
 
                     if (!empty($normalProducts)) {
                         $objServiceProductCartDetail = new ServiceProductCartDetail();
