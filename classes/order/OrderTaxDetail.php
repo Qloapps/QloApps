@@ -584,6 +584,9 @@ class OrderTaxDetailCore extends ObjectModel
      * A WITH_ROOM auto-add service line's own VAT never gets an order_tax_detail row (it's baked into
      * the room's price via room-rate substitution instead — see saveTaxCalculator()'s WITH_ROOM skip).
      * This reconstructs that "phantom" VAT for one service instance so its own inclusive total is complete.
+     * The tax rule of such a service is always the room's: it is taken from the room booking's own order line (saved
+     * when the order was placed), else from the room type, never from the service product, which can be deleted
+     * (custom services) or changed after the order.
      *
      * @param array $serviceRow  id_product, id_htl_booking_detail, total_price_tax_excl from service_product_order_detail
      * @param int   $idOrder
@@ -600,12 +603,14 @@ class OrderTaxDetailCore extends ObjectModel
             return 0.0;
         }
 
-        $priceInfo = RoomTypeServiceProductPrice::getProductRoomTypePriceAndTax(
-            (int) $serviceRow['id_product'],
-            (int) $roomBooking->id_product,
-            RoomTypeServiceProduct::WK_ELEMENT_TYPE_ROOM_TYPE
+        $idTaxRulesGroup = (int) Db::getInstance()->getValue(
+            'SELECT `id_tax_rules_group` FROM `' . _DB_PREFIX_ . 'order_detail`
+             WHERE `id_order_detail` = ' . (int) $roomBooking->id_order_detail
         );
-        if (!$priceInfo || !isset($priceInfo['id_tax_rules_group'])) {
+        if (!$idTaxRulesGroup) {
+            $idTaxRulesGroup = (int) Product::getIdTaxRulesGroupByIdProduct((int) $roomBooking->id_product);
+        }
+        if (!$idTaxRulesGroup) {
             return 0.0;
         }
 
@@ -620,7 +625,7 @@ class OrderTaxDetailCore extends ObjectModel
         }
 
         $totalPriceTaxExcl = (float) $serviceRow['total_price_tax_excl'];
-        $taxCalculator = TaxManagerFactory::getManager($address, (int) $priceInfo['id_tax_rules_group'])->getTaxCalculator();
+        $taxCalculator = TaxManagerFactory::getManager($address, $idTaxRulesGroup)->getTaxCalculator();
 
         return $taxCalculator->addTaxes($totalPriceTaxExcl) - $totalPriceTaxExcl;
     }
