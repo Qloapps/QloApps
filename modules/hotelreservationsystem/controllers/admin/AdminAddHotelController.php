@@ -918,7 +918,7 @@ class AdminAddHotelController extends ModuleAdminController
                 $objCategory = $idHtlImageCategory ? new HotelImageCategory($idHtlImageCategory, $this->context->language->id) : null;
                 if ($idHtlImageCategory && !Validate::isLoadedObject($objCategory)) {
                     $response['errors'][] = $this->l('Selected image category is invalid.');
-                } elseif ($error = ImageManager::validateUpload($file, Tools::getMaxUploadSize())) {
+                } elseif ($error = ImageManager::validateUpload($file, Tools::getMaxUploadSize((int)(Configuration::get('PS_LIMIT_UPLOAD_IMAGE_VALUE') * 1024 * 1024)))) {
                     $response['errors'][] = $error;
                 } else {
                     $objHotelImage = new HotelImage();
@@ -1199,7 +1199,7 @@ class AdminAddHotelController extends ModuleAdminController
         Media::addJsDef(
             array(
                 'filesizeError' => $this->l('File exceeds maximum size.', null, true),
-                'maxSizeAllowed' => Tools::getMaxUploadSize(),
+                'maxSizeAllowed' => Tools::getMaxUploadSize((int)(Configuration::get('PS_LIMIT_UPLOAD_IMAGE_VALUE') * 1024 * 1024)),
                 'sortRowsUrl' => $this->context->link->getAdminLink('AdminAddHotel'),
                 'primaryHotelId' => Configuration::get('WK_PRIMARY_HOTEL'),
                 'disableHotelMsg' => $this->l('Primary hotel for website will be updated to first available active hotel.', null, true),

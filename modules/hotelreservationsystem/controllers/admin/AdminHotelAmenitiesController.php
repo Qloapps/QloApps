@@ -275,7 +275,7 @@ class AdminHotelAmenitiesController extends ModuleAdminController
 
             if ($logoType === 'image' && isset($_FILES['logo_image']) && $_FILES['logo_image']['tmp_name']) {
                 $imgFile = $_FILES['logo_image'];
-                if ($error = ImageManager::validateUpload($imgFile, Tools::getMaxUploadSize())) {
+                if ($error = ImageManager::validateUpload($imgFile, Tools::getMaxUploadSize((int)(Configuration::get('PS_LIMIT_UPLOAD_IMAGE_VALUE') * 1024 * 1024)))) {
                     $this->errors[] = $error;
                 } else {
                     $imgDir = $this->module->getLocalPath().self::IMG_DIR;

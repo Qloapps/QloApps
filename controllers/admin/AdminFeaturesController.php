@@ -752,7 +752,7 @@ class AdminFeaturesControllerCore extends AdminController
                 $hasUpload = $featureImage && !empty($featureImage['tmp_name']);
                 $hasExisting = $idFeature && file_exists(_PS_IMG_DIR_.'rf/'.Feature::getLogoImageName($idFeature, $oldLogo));
                 if ($hasUpload) {
-                    if ($error = ImageManager::validateUpload($featureImage, Tools::getMaxUploadSize())) {
+                    if ($error = ImageManager::validateUpload($featureImage, Tools::getMaxUploadSize((int)(Configuration::get('PS_LIMIT_UPLOAD_IMAGE_VALUE') * 1024 * 1024)))) {
                         $this->errors[] = $error;
                     }
                 } elseif (!$hasExisting) {
