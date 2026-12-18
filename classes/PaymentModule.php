@@ -220,6 +220,8 @@ abstract class PaymentModuleCore extends Module
             }
 
             $order_list = array();
+            // hotel of each order, same keys as $order_list (the package list makes one order per hotel)
+            $orderHotelIds = array();
             $order_detail_list = array();
 
             do {
@@ -450,6 +452,7 @@ abstract class PaymentModuleCore extends Module
                     }
 
                     $order_list[] = $order;
+                    $orderHotelIds[] = isset($package['id_hotel']) ? (int) $package['id_hotel'] : 0;
 
                     if (self::DEBUG_MODE) {
                         PrestaShopLogger::addLog('PaymentModule::validateOrder - OrderDetail is about to be added', 1, null, 'Cart', (int)$id_cart, true);
@@ -768,205 +771,227 @@ abstract class PaymentModuleCore extends Module
                     $normalProducts = array();
                     // variable to check max overbookings are created in the room in any date of the booking duration
                     $maxOverbookingCount = 0;
-                    foreach ($order->product_list as $product) {
-                        $idProduct = $product['id_product'];
-                        $cartBookingData = $objCartBookingData->getOnlyCartBookingData(
-                            $this->context->cart->id,
-                            $this->context->cart->id_guest,
-                            $idProduct
-                        );
-                        if ($cartBookingData) {
-                            foreach ($cartBookingData as $bookingInfo) {
-                                $objCartBookingData = new HotelCartBookingData($bookingInfo['id']);
-                                $objCartBookingData->id_order = $order->id;
-                                $objCartBookingData->id_customer = $this->context->customer->id;
 
-                                // check if still room available for this booking or not
-                                $isRoomOverBooked = 1;
+                    // Orders created at the same time must not get the same room: the room availability check and the
+                    // room booking save below are done by one order at a time for the hotel of the order, released after
+                    // the room bookings (also when an error is thrown); orders of other hotels do not wait.
+                    // The query cache is not used, so that every order of the cart really takes the lock.
+                    $roomBookingLock = false;
+                    $idOrderHotel = isset($orderHotelIds[$key]) ? $orderHotelIds[$key] : 0;
+                    if ($idOrderHotel) {
+                        $lockName = pSQL('qlo_room_booking_'.substr(md5(_DB_NAME_._DB_PREFIX_), 0, 16).'_'.$idOrderHotel);
+                        if (Db::getInstance()->getValue('SELECT GET_LOCK(\''.$lockName.'\', 30)', false)) {
+                            $roomBookingLock = $lockName;
+                        } else {
+                            PrestaShopLogger::addLog('PaymentModule::validateOrder - Room booking lock of hotel '.$idOrderHotel.' not acquired, room availability is checked without it', 2, null, 'Cart', (int)$id_cart, true);
+                        }
+                    }
+                    try {
+                        foreach ($order->product_list as $product) {
+                            $idProduct = $product['id_product'];
+                            $cartBookingData = $objCartBookingData->getOnlyCartBookingData(
+                                $this->context->cart->id,
+                                $this->context->cart->id_guest,
+                                $idProduct
+                            );
+                            if ($cartBookingData) {
+                                foreach ($cartBookingData as $bookingInfo) {
+                                    $objCartBookingData = new HotelCartBookingData($bookingInfo['id']);
+                                    $objCartBookingData->id_order = $order->id;
+                                    $objCartBookingData->id_customer = $this->context->customer->id;
 
-                                // get all the available rooms right now
-                                $bookingParams = array(
-                                    'date_from' => $objCartBookingData->date_from,
-                                    'date_to' => $objCartBookingData->date_to,
-                                    'hotel_id' => $objCartBookingData->id_hotel,
-                                    'id_room_type' => $idProduct,
-                                    'only_search_data' => 1
-                                );
+                                    // check if still room available for this booking or not
+                                    $isRoomOverBooked = 1;
 
-                                if ($searchRoomsInfo = $objBookingDetail->getBookingData($bookingParams)) {
-                                    if (isset($searchRoomsInfo['rm_data'][$idProduct]['data']['available'])
-                                        && $searchRoomsInfo['rm_data'][$idProduct]['data']['available']
-                                    ) {
-                                        $availableRoomsInfo = $searchRoomsInfo['rm_data'][$idProduct]['data']['available'];
-                                        if ($roomIdsAvailable = array_column($availableRoomsInfo, 'id_room')) {
-                                            // If room is still there in the available rooms list then it is not in back order
-                                            if (in_array($objCartBookingData->id_room, $roomIdsAvailable)) {
-                                                $isRoomOverBooked = 0;
-                                            } else {
-                                                $isRoomOverBooked = 1;
-                                                foreach ($roomIdsAvailable as $idRoom) {
-                                                    if ($idRoom != $objCartBookingData->id_room) {
-                                                        $objCartBookingData->id_room = $idRoom;
-                                                        $isRoomOverBooked = 0;
-                                                        break;
+                                    // get all the available rooms right now
+                                    $bookingParams = array(
+                                        'date_from' => $objCartBookingData->date_from,
+                                        'date_to' => $objCartBookingData->date_to,
+                                        'hotel_id' => $objCartBookingData->id_hotel,
+                                        'id_room_type' => $idProduct,
+                                        'only_search_data' => 1
+                                    );
+
+                                    if ($searchRoomsInfo = $objBookingDetail->getBookingData($bookingParams)) {
+                                        if (isset($searchRoomsInfo['rm_data'][$idProduct]['data']['available'])
+                                            && $searchRoomsInfo['rm_data'][$idProduct]['data']['available']
+                                        ) {
+                                            $availableRoomsInfo = $searchRoomsInfo['rm_data'][$idProduct]['data']['available'];
+                                            if ($roomIdsAvailable = array_column($availableRoomsInfo, 'id_room')) {
+                                                // If room is still there in the available rooms list then it is not in back order
+                                                if (in_array($objCartBookingData->id_room, $roomIdsAvailable)) {
+                                                    $isRoomOverBooked = 0;
+                                                } else {
+                                                    $isRoomOverBooked = 1;
+                                                    foreach ($roomIdsAvailable as $idRoom) {
+                                                        if ($idRoom != $objCartBookingData->id_room) {
+                                                            $objCartBookingData->id_room = $idRoom;
+                                                            $isRoomOverBooked = 0;
+                                                            break;
+                                                        }
                                                     }
                                                 }
                                             }
                                         }
                                     }
-                                }
 
-                                // if room is not available right now the set it to back order
-                                if ($isRoomOverBooked) {
-                                    $objCartBookingData->is_back_order = 1;
+                                    // if room is not available right now the set it to back order
+                                    if ($isRoomOverBooked) {
+                                        $objCartBookingData->is_back_order = 1;
 
-                                    // max overbookings in a room datewise breakup. So that we can know no. of overbookings in every date
-                                    if ($roomOverBookings = $objBookingDetail->getOverbookedRooms(
-                                        0,
-                                        $objCartBookingData->id_hotel,
-                                        $objCartBookingData->date_from,
-                                        $objCartBookingData->date_to,
-                                        0,
-                                        1
-                                    )) {
-                                        // check in the bokking duration what is the max overbookings in ay date in the date range
-                                        // replace $maxOverbookingCount with $maxOverbookingsInDate if it is greater
-                                        if ($maxOverbookingCount < $roomOverBookings) {
-                                            $maxOverbookingCount = $roomOverBookings;
-                                        }
-                                    }
-                                } else {
-                                    $objCartBookingData->is_back_order = 0;
-                                }
-                                $objCartBookingData->save();
-
-                                // Lets set data to the hotel booking detail table
-                                $objBookingDetail = new HotelBookingDetail();
-                                $id_order_detail = $objBookingDetail->getPsOrderDetailIdByIdProduct($idProduct, $order->id);
-                                $objBookingDetail->id_product = $idProduct;
-                                $objBookingDetail->id_order = $order->id;
-                                $objBookingDetail->id_order_detail = $id_order_detail;
-                                $objBookingDetail->id_cart = $this->context->cart->id;
-                                $objBookingDetail->id_room = $objCartBookingData->id_room;
-                                $objBookingDetail->id_hotel = $objCartBookingData->id_hotel;
-                                $objBookingDetail->id_customer = $this->context->customer->id;
-                                $objBookingDetail->booking_type = $objCartBookingData->booking_type;
-                                $objBookingDetail->id_status = 1;
-                                $objBookingDetail->is_back_order = $objCartBookingData->is_back_order;
-                                $objBookingDetail->comment = $objCartBookingData->comment;
-
-                                $occupancy = array(
-                                    array(
-                                        'adults' => $objCartBookingData->adults,
-                                        'children' => $objCartBookingData->children,
-                                        'child_ages' => json_decode($objCartBookingData->child_ages)
-                                    )
-                                );
-                                $total_price = HotelRoomTypeFeaturePricing::getRoomTypeTotalPrice(
-                                    $idProduct,
-                                    $objCartBookingData->date_from,
-                                    $objCartBookingData->date_to,
-                                    $occupancy,
-                                    Group::getCurrent()->id,
-                                    $objCartBookingData->id_cart,
-                                    $objCartBookingData->id_guest,
-                                    $objCartBookingData->id_room,
-                                    0,
-                                    1
-                                );
-
-                                $objBookingDetail->date_from = $objCartBookingData->date_from;
-                                $objBookingDetail->date_to = $objCartBookingData->date_to;
-                                $objBookingDetail->total_price_tax_excl = $total_price['total_price_tax_excl'];
-                                $objBookingDetail->total_price_tax_incl = $total_price['total_price_tax_incl'];
-                                $objBookingDetail->adults = $objCartBookingData->adults;
-                                $objBookingDetail->children = $objCartBookingData->children;
-                                $objBookingDetail->child_ages = $objCartBookingData->child_ages;
-
-                                // Save hotel information/location/contact
-                                if (Validate::isLoadedObject($objRoom = new HotelRoomInformation($objCartBookingData->id_room))) {
-                                    $objBookingDetail->room_num = $objRoom->room_num;
-                                }
-                                if (Validate::isLoadedObject($objHotelBranch = new HotelBranchInformation(
-                                    $objCartBookingData->id_hotel,
-                                    $idLang
-                                ))) {
-                                    $objBookingDetail->hotel_name = $objHotelBranch->hotel_name;
-                                    $objBookingDetail->room_type_name = $product['name'];
-                                    $objBookingDetail->email = $objHotelBranch->email;
-                                    $objBookingDetail->check_in_time = $objHotelBranch->check_in;
-                                    $objBookingDetail->check_out_time = $objHotelBranch->check_out;
-                                    if ($hotelAddress = HotelBranchInformation::getAddress($objCartBookingData->id_hotel)) {
-                                        $objBookingDetail->city = $hotelAddress['city'];
-                                        $objBookingDetail->state = $hotelAddress['state'];
-                                        $objBookingDetail->country = $hotelAddress['country'];
-                                        $objBookingDetail->zipcode = $hotelAddress['postcode'];
-                                        $objBookingDetail->phone = $hotelAddress['phone'];
-                                    }
-                                    $objBookingDetail->property_type_name = $objHotelBranch->propertyTypeName;
-
-
-                                }
-
-                                // Save room selling object and property type names as they are at the time of order creation
-                                if ($roomTypeInfo = $objRoomType->getRoomTypeInfoByIdProduct($idProduct, $idLang)) {
-                                    $objBookingDetail->selling_object_name = $roomTypeInfo['selling_object_name'];
-                                    $objBookingDetail->selling_object_plural_name = $roomTypeInfo['selling_object_plural_name'];
-                                }
-
-                                /*for saving details of the advance payment product wise*/
-                                $objBookingDetail->total_paid_amount = $total_price['total_price_tax_incl'];
-                                if ($is_advance_payment) {
-                                    $prod_adv_payment = $objAdvancedPayment->getIdAdvPaymentByIdProduct($idProduct);
-                                    if (!$prod_adv_payment
-                                        || (isset($prod_adv_payment['payment_type']) && $prod_adv_payment['payment_type'])
-                                    ) {
-                                        $objBookingDetail->total_paid_amount = $objAdvancedPayment->getRoomMinAdvPaymentAmount(
-                                            $idProduct,
+                                        // max overbookings in a room datewise breakup. So that we can know no. of overbookings in every date
+                                        if ($roomOverBookings = $objBookingDetail->getOverbookedRooms(
+                                            0,
+                                            $objCartBookingData->id_hotel,
                                             $objCartBookingData->date_from,
                                             $objCartBookingData->date_to,
+                                            0,
+                                            1
+                                        )) {
+                                            // check in the bokking duration what is the max overbookings in ay date in the date range
+                                            // replace $maxOverbookingCount with $maxOverbookingsInDate if it is greater
+                                            if ($maxOverbookingCount < $roomOverBookings) {
+                                                $maxOverbookingCount = $roomOverBookings;
+                                            }
+                                        }
+                                    } else {
+                                        $objCartBookingData->is_back_order = 0;
+                                    }
+                                    $objCartBookingData->save();
+
+                                    // Lets set data to the hotel booking detail table
+                                    $objBookingDetail = new HotelBookingDetail();
+                                    $id_order_detail = $objBookingDetail->getPsOrderDetailIdByIdProduct($idProduct, $order->id);
+                                    $objBookingDetail->id_product = $idProduct;
+                                    $objBookingDetail->id_order = $order->id;
+                                    $objBookingDetail->id_order_detail = $id_order_detail;
+                                    $objBookingDetail->id_cart = $this->context->cart->id;
+                                    $objBookingDetail->id_room = $objCartBookingData->id_room;
+                                    $objBookingDetail->id_hotel = $objCartBookingData->id_hotel;
+                                    $objBookingDetail->id_customer = $this->context->customer->id;
+                                    $objBookingDetail->booking_type = $objCartBookingData->booking_type;
+                                    $objBookingDetail->id_status = 1;
+                                    $objBookingDetail->is_back_order = $objCartBookingData->is_back_order;
+                                    $objBookingDetail->comment = $objCartBookingData->comment;
+
+                                    $occupancy = array(
+                                        array(
+                                            'adults' => $objCartBookingData->adults,
+                                            'children' => $objCartBookingData->children,
+                                            'child_ages' => json_decode($objCartBookingData->child_ages)
+                                        )
+                                    );
+                                    $total_price = HotelRoomTypeFeaturePricing::getRoomTypeTotalPrice(
+                                        $idProduct,
+                                        $objCartBookingData->date_from,
+                                        $objCartBookingData->date_to,
+                                        $occupancy,
+                                        Group::getCurrent()->id,
+                                        $objCartBookingData->id_cart,
+                                        $objCartBookingData->id_guest,
+                                        $objCartBookingData->id_room,
+                                        0,
+                                        1
+                                    );
+
+                                    $objBookingDetail->date_from = $objCartBookingData->date_from;
+                                    $objBookingDetail->date_to = $objCartBookingData->date_to;
+                                    $objBookingDetail->total_price_tax_excl = $total_price['total_price_tax_excl'];
+                                    $objBookingDetail->total_price_tax_incl = $total_price['total_price_tax_incl'];
+                                    $objBookingDetail->adults = $objCartBookingData->adults;
+                                    $objBookingDetail->children = $objCartBookingData->children;
+                                    $objBookingDetail->child_ages = $objCartBookingData->child_ages;
+
+                                    // Save hotel information/location/contact
+                                    if (Validate::isLoadedObject($objRoom = new HotelRoomInformation($objCartBookingData->id_room))) {
+                                        $objBookingDetail->room_num = $objRoom->room_num;
+                                    }
+                                    if (Validate::isLoadedObject($objHotelBranch = new HotelBranchInformation(
+                                        $objCartBookingData->id_hotel,
+                                        $idLang
+                                    ))) {
+                                        $objBookingDetail->hotel_name = $objHotelBranch->hotel_name;
+                                        $objBookingDetail->room_type_name = $product['name'];
+                                        $objBookingDetail->email = $objHotelBranch->email;
+                                        $objBookingDetail->check_in_time = $objHotelBranch->check_in;
+                                        $objBookingDetail->check_out_time = $objHotelBranch->check_out;
+                                        if ($hotelAddress = HotelBranchInformation::getAddress($objCartBookingData->id_hotel)) {
+                                            $objBookingDetail->city = $hotelAddress['city'];
+                                            $objBookingDetail->state = $hotelAddress['state'];
+                                            $objBookingDetail->country = $hotelAddress['country'];
+                                            $objBookingDetail->zipcode = $hotelAddress['postcode'];
+                                            $objBookingDetail->phone = $hotelAddress['phone'];
+                                        }
+                                        $objBookingDetail->property_type_name = $objHotelBranch->propertyTypeName;
+
+
+                                    }
+
+                                    // Save room selling object and property type names as they are at the time of order creation
+                                    if ($roomTypeInfo = $objRoomType->getRoomTypeInfoByIdProduct($idProduct, $idLang)) {
+                                        $objBookingDetail->selling_object_name = $roomTypeInfo['selling_object_name'];
+                                        $objBookingDetail->selling_object_plural_name = $roomTypeInfo['selling_object_plural_name'];
+                                    }
+
+                                    /*for saving details of the advance payment product wise*/
+                                    $objBookingDetail->total_paid_amount = $total_price['total_price_tax_incl'];
+                                    if ($is_advance_payment) {
+                                        $prod_adv_payment = $objAdvancedPayment->getIdAdvPaymentByIdProduct($idProduct);
+                                        if (!$prod_adv_payment
+                                            || (isset($prod_adv_payment['payment_type']) && $prod_adv_payment['payment_type'])
+                                        ) {
+                                            $objBookingDetail->total_paid_amount = $objAdvancedPayment->getRoomMinAdvPaymentAmount(
+                                                $idProduct,
+                                                $objCartBookingData->date_from,
+                                                $objCartBookingData->date_to,
+                                                1,
+                                                $objCartBookingData->id_room,
+                                                $objCartBookingData->id_cart,
+                                                $objCartBookingData->id_guest
+                                            );
+                                        }
+                                    }
+                                    if (!$objBookingDetail->save()) {
+                                        PrestaShopLogger::addLog('PaymentModule::validateOrder - Cannot save Booking Detail', 3, null, 'Cart', (int)$id_cart, true);
+                                        throw new PrestaShopException('Can\'t save Booking Detail');
+                                    }
+
+                                    OrderTaxDetail::updateVatScoping((int) $id_order_detail, (int) $objBookingDetail->id, 0);
+
+                                    if ($useTourismTax && ($idTourismTaxRulesGroup = Product::getIdTourismTaxRulesGroupByIdProduct($idProduct))) {
+                                        $hotelTaxContext = TaxConfiguration::resolveHotelAddressAndCollectionType($objCartBookingData->id_hotel, new Address((int) Cart::getIdAddressForTaxCalculation($idProduct)));
+                                        $numNights = max(1, HotelHelper::getNumberOfDays($objBookingDetail->date_from, $objBookingDetail->date_to));
+                                        $numAdults = (int) $objCartBookingData->adults;
+                                        $childAges = !empty($objCartBookingData->child_ages) ? (array) json_decode($objCartBookingData->child_ages, true) : array();
+                                        $unitPriceTaxExcl = (float) $total_price['total_price_tax_excl'] / $numNights;
+
+                                        OrderTaxDetail::saveTourismTax(
+                                            $idTourismTaxRulesGroup,
+                                            $hotelTaxContext['address'],
+                                            $unitPriceTaxExcl,
+                                            $objBookingDetail->date_from,
+                                            $numNights,
+                                            $numAdults,
+                                            $childAges,
+                                            (int) $this->context->cart->id_currency,
+                                            $hotelTaxContext['collectionType'],
+                                            (int) $idLang,
                                             1,
-                                            $objCartBookingData->id_room,
-                                            $objCartBookingData->id_cart,
-                                            $objCartBookingData->id_guest
+                                            $order->id,
+                                            (int) $id_order_detail,
+                                            $objBookingDetail->id,
+                                            0
                                         );
                                     }
                                 }
-                                if (!$objBookingDetail->save()) {
-                                    PrestaShopLogger::addLog('PaymentModule::validateOrder - Cannot save Booking Detail', 3, null, 'Cart', (int)$id_cart, true);
-                                    throw new PrestaShopException('Can\'t save Booking Detail');
-                                }
-
-                                OrderTaxDetail::updateVatScoping((int) $id_order_detail, (int) $objBookingDetail->id, 0);
-
-                                if ($useTourismTax && ($idTourismTaxRulesGroup = Product::getIdTourismTaxRulesGroupByIdProduct($idProduct))) {
-                                    $hotelTaxContext = TaxConfiguration::resolveHotelAddressAndCollectionType($objCartBookingData->id_hotel, new Address((int) Cart::getIdAddressForTaxCalculation($idProduct)));
-                                    $numNights = max(1, HotelHelper::getNumberOfDays($objBookingDetail->date_from, $objBookingDetail->date_to));
-                                    $numAdults = (int) $objCartBookingData->adults;
-                                    $childAges = !empty($objCartBookingData->child_ages) ? (array) json_decode($objCartBookingData->child_ages, true) : array();
-                                    $unitPriceTaxExcl = (float) $total_price['total_price_tax_excl'] / $numNights;
-
-                                    OrderTaxDetail::saveTourismTax(
-                                        $idTourismTaxRulesGroup,
-                                        $hotelTaxContext['address'],
-                                        $unitPriceTaxExcl,
-                                        $objBookingDetail->date_from,
-                                        $numNights,
-                                        $numAdults,
-                                        $childAges,
-                                        (int) $this->context->cart->id_currency,
-                                        $hotelTaxContext['collectionType'],
-                                        (int) $idLang,
-                                        1,
-                                        $order->id,
-                                        (int) $id_order_detail,
-                                        $objBookingDetail->id,
-                                        0
-                                    );
-                                }
+                            } else {
+                                $normalProducts[] = $product;
                             }
-                        } else {
-                            $normalProducts[] = $product;
+                        }
+                    } finally {
+                        // the room bookings of this order are saved (or failed), other orders can check the room availability now
+                        if ($roomBookingLock) {
+                            Db::getInstance()->getValue('SELECT RELEASE_LOCK(\''.$roomBookingLock.'\')', false);
                         }
                     }
 
@@ -1250,13 +1275,17 @@ abstract class PaymentModuleCore extends Module
                         PrestaShopLogger::addLog('PaymentModule::validateOrder - Order Status is about to be added', 1, null, 'Cart', (int)$id_cart, true);
                     }
 
+                    // Status of this order: starts from the status given for the cart and is changed below for this order only
+                    // (overbooked rooms), so that the other orders of the cart keep the status given for the cart
+                    $idOrderState = (int) $id_order_state;
+
                     // Set the order status
                     $new_history = new OrderHistory();
                     $new_history->id_order = (int)$order->id;
-                    $new_history->changeIdOrderState((int)$id_order_state, $order, true);
+                    $new_history->changeIdOrderState((int)$idOrderState, $order, true);
 
                     // Emails regarding awaiting payment should not be sent to customers if the payment amount in the order is 0.
-                    $sendOrderStatusMail = (($id_order_state == Configuration::get('PS_OS_AWAITING_REMOTE_PAYMENT') || $id_order_state == Configuration::get('PS_OS_AWAITING_PAYMENT')) && $order->total_paid > 0) ? true : false;
+                    $sendOrderStatusMail = (($idOrderState == Configuration::get('PS_OS_AWAITING_REMOTE_PAYMENT') || $idOrderState == Configuration::get('PS_OS_AWAITING_PAYMENT')) && $order->total_paid > 0) ? true : false;
 
                     if ($send_mails && $sendOrderStatusMail) {
                         $new_history->addWithemail(true, $extra_vars);
@@ -1282,22 +1311,22 @@ abstract class PaymentModuleCore extends Module
 
                         // set order status after all conditions checks
                         if ($cancelOrder) {
-                            $id_order_state = Configuration::get('PS_OS_CANCELED');
+                            $idOrderState = Configuration::get('PS_OS_CANCELED');
                         } else {
                             if ($order->valid) {
                                 if ($order->is_advance_payment && $order->advance_paid_amount < $order->total_paid_tax_incl) {
-                                    $id_order_state = Configuration::get('PS_OS_OVERBOOKING_PARTIAL_PAID');
+                                    $idOrderState = Configuration::get('PS_OS_OVERBOOKING_PARTIAL_PAID');
                                 } else {
-                                    $id_order_state = Configuration::get('PS_OS_OVERBOOKING_PAID');
+                                    $idOrderState = Configuration::get('PS_OS_OVERBOOKING_PAID');
                                 }
                             } else {
-                                $id_order_state = Configuration::get('PS_OS_OVERBOOKING_UNPAID');
+                                $idOrderState = Configuration::get('PS_OS_OVERBOOKING_UNPAID');
                             }
                         }
 
                         $history = new OrderHistory();
                         $history->id_order = (int)$order->id;
-                        $history->changeIdOrderState($id_order_state, $order, true);
+                        $history->changeIdOrderState($idOrderState, $order, true);
                         if ($send_mails) {
                             $history->addWithemail();
                         } else {
@@ -1311,8 +1340,8 @@ abstract class PaymentModuleCore extends Module
                     $order = new Order((int)$order->id);
 
                     // Send an e-mail to customer (one order = one email)
-                    if ($id_order_state != Configuration::get('PS_OS_ERROR')
-                        && $id_order_state != Configuration::get('PS_OS_CANCELED')
+                    if ($idOrderState != Configuration::get('PS_OS_ERROR')
+                        && $idOrderState != Configuration::get('PS_OS_CANCELED')
                         && $this->context->customer->id
                         && $send_mails
                     ) {
@@ -1482,12 +1511,12 @@ abstract class PaymentModuleCore extends Module
                             PrestaShopLogger::addLog('PaymentModule::validateOrder - Mail is about to be sent', 1, null, 'Cart', (int)$id_cart, true);
                         }
 
-                        $orderStatusObj = new OrderState((int)$id_order_state, (int)$this->context->language->id);
+                        $orderStatusObj = new OrderState((int)$idOrderState, (int)$this->context->language->id);
                         $data['{order_status}'] = $orderStatusObj->name;
                         $data['{order_status_color}'] = $orderStatusObj->color;
                         // Send order confirmation/overbooking mails to the reciepients according to the order mail configuration
                         $overBookingStates = OrderState::getOverBookingStates();
-                        $isOverBookingStatus = in_array($id_order_state, $overBookingStates);
+                        $isOverBookingStatus = in_array($idOrderState, $overBookingStates);
                         if (Configuration::get('PS_ORDER_CONF_MAIL_TO_CUSTOMER')){
                             // order_header_line tpl for using on different emails as per conditions for hotel or not hotel orders
                             $headerLineParams = array('hotel_name' => $hotelName, 'has_room_bookings' => $cart_booking_data['cart_htl_data']);

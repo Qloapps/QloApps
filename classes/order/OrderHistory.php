@@ -76,8 +76,9 @@ class OrderHistoryCore extends ObjectModel
      * @param int $new_order_state
      * @param int/object $id_order
      * @param bool $use_existing_payment
+     * @param bool $add_remaining_payment if true and the new status is a paid one, the remaining unpaid amount is added as a payment
      */
-    public function changeIdOrderState($new_order_state, $id_order, $use_existing_payment = false)
+    public function changeIdOrderState($new_order_state, $id_order, $use_existing_payment = false, $add_remaining_payment = true)
     {
         if (!$new_order_state || !$id_order) {
             return;
@@ -312,7 +313,7 @@ class OrderHistoryCore extends ObjectModel
         }
 
         // set orders as paid
-        if ($new_os->paid == 1) {
+        if ($new_os->paid == 1 && $add_remaining_payment) {
             if ($order->total_paid != 0) {
                 // if order is created by API then create a direct object instead of creating an object from module
                 if ($order->module == 'wsorder') {
@@ -341,7 +342,10 @@ class OrderHistoryCore extends ObjectModel
                             null,
                             null,
                             null,
-                            $invoice
+                            $invoice,
+                            null,
+                            true,
+                            false
                         );
                     }
                 }
@@ -360,7 +364,10 @@ class OrderHistoryCore extends ObjectModel
                         null,
                         null,
                         null,
-                        null
+                        null,
+                        null,
+                        true,
+                        false
                     );
                 }
             }

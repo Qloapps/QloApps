@@ -584,6 +584,9 @@ class OrderTaxDetailCore extends ObjectModel
      * A WITH_ROOM auto-add service line's own VAT never gets an order_tax_detail row (it's baked into
      * the room's price via room-rate substitution instead — see saveTaxCalculator()'s WITH_ROOM skip).
      * This reconstructs that "phantom" VAT for one service instance so its own inclusive total is complete.
+     * The tax rule of such a service is always the room's: it is taken from the room booking's own order line (saved
+     * when the order was placed), else from the room type, never from the service product, which can be deleted
+     * (custom services) or changed after the order.
      *
      * @param array $serviceRow  id_product, id_htl_booking_detail, total_price_tax_excl from service_product_order_detail
      * @param int   $idOrder
@@ -600,12 +603,14 @@ class OrderTaxDetailCore extends ObjectModel
             return 0.0;
         }
 
-        $priceInfo = RoomTypeServiceProductPrice::getProductRoomTypePriceAndTax(
-            (int) $serviceRow['id_product'],
-            (int) $roomBooking->id_product,
-            RoomTypeServiceProduct::WK_ELEMENT_TYPE_ROOM_TYPE
+        $idTaxRulesGroup = (int) Db::getInstance()->getValue(
+            'SELECT `id_tax_rules_group` FROM `' . _DB_PREFIX_ . 'order_detail`
+             WHERE `id_order_detail` = ' . (int) $roomBooking->id_order_detail
         );
-        if (!$priceInfo || !isset($priceInfo['id_tax_rules_group'])) {
+        if (!$idTaxRulesGroup) {
+            $idTaxRulesGroup = (int) Product::getIdTaxRulesGroupByIdProduct((int) $roomBooking->id_product);
+        }
+        if (!$idTaxRulesGroup) {
             return 0.0;
         }
 
@@ -620,7 +625,7 @@ class OrderTaxDetailCore extends ObjectModel
         }
 
         $totalPriceTaxExcl = (float) $serviceRow['total_price_tax_excl'];
-        $taxCalculator = TaxManagerFactory::getManager($address, (int) $priceInfo['id_tax_rules_group'])->getTaxCalculator();
+        $taxCalculator = TaxManagerFactory::getManager($address, $idTaxRulesGroup)->getTaxCalculator();
 
         return $taxCalculator->addTaxes($totalPriceTaxExcl) - $totalPriceTaxExcl;
     }
@@ -1073,7 +1078,7 @@ class OrderTaxDetailCore extends ObjectModel
             self::saveTourismTaxNote((int) $booking->id_order, $objOrderTaxExemption->id_employee, $autoMsg, $note, $remarkLabel);
         }
 
-        self::syncDenormalizedTotalsForBooking($idHtlBooking, false);
+        self::syncDenormalizedTotalsForBooking($idHtlBooking);
 
         return self::EXEMPT_OK;
     }
@@ -1108,9 +1113,6 @@ class OrderTaxDetailCore extends ObjectModel
                 $params['collectionType'] = HotelBranchInformation::TAX_COLLECTION_TYPE_ONLINE;
                 self::saveTourismTaxFromParams($params);
                 $changed = true;
-                if (!$wasExempted) {
-                    self::adjustOrderTotalsForNewRows(self::SCOPE_COLUMN_ROOM, $idHtlBooking, $params['idOrder']);
-                }
             }
         }
 
@@ -1127,14 +1129,11 @@ class OrderTaxDetailCore extends ObjectModel
                 $svcParams['collectionType'] = HotelBranchInformation::TAX_COLLECTION_TYPE_ONLINE;
                 self::saveTourismTaxFromParams($svcParams);
                 $changed = true;
-                if (!$wasExempted) {
-                    self::adjustOrderTotalsForNewRows(self::SCOPE_COLUMN_SERVICE, $idServiceLine, $svcParams['idOrder']);
-                }
             }
         }
 
-        if ($wasExempted) {
-            self::syncDenormalizedTotalsForBooking($idHtlBooking, true);
+        if ($changed) {
+            self::syncDenormalizedTotalsForBooking($idHtlBooking);
         }
 
         $hasAnyTourismTax = self::getScopedTotal(self::SCOPE_COLUMN_ROOM, $idHtlBooking) > 0;
@@ -1200,7 +1199,7 @@ class OrderTaxDetailCore extends ObjectModel
         $total = self::getScopedTotal(self::SCOPE_COLUMN_SERVICE, $idServiceProductOrderDetail);
         if ($total) {
             self::recomputeInclusivePrice((int) $serviceLine->id_order_detail, 0, $idServiceProductOrderDetail);
-            self::adjustOrderAndInvoiceTotals((int) $serviceLine->id_order, -$total);
+            self::syncOrderAndInvoiceTotals((int) $serviceLine->id_order);
         }
 
         return self::EXEMPT_OK;
@@ -1233,18 +1232,12 @@ class OrderTaxDetailCore extends ObjectModel
                 $params['collectionType'] = HotelBranchInformation::TAX_COLLECTION_TYPE_ONLINE;
                 self::saveTourismTaxFromParams($params);
                 $changed = true;
-                if (!$wasExempted) {
-                    self::adjustOrderTotalsForNewRows(self::SCOPE_COLUMN_SERVICE, $idServiceProductOrderDetail, $params['idOrder']);
-                }
             }
         }
 
-        if ($wasExempted) {
-            $total = self::getScopedTotal(self::SCOPE_COLUMN_SERVICE, $idServiceProductOrderDetail);
-            if ($total && Validate::isLoadedObject($serviceLine)) {
-                self::recomputeInclusivePrice((int) $serviceLine->id_order_detail, 0, $idServiceProductOrderDetail);
-                self::adjustOrderAndInvoiceTotals((int) $serviceLine->id_order, $total);
-            }
+        if ($changed && Validate::isLoadedObject($serviceLine)) {
+            self::recomputeInclusivePrice((int) $serviceLine->id_order_detail, 0, $idServiceProductOrderDetail);
+            self::syncOrderAndInvoiceTotals((int) $serviceLine->id_order);
         }
 
         if (self::getScopedTotal(self::SCOPE_COLUMN_SERVICE, $idServiceProductOrderDetail) <= 0) {
@@ -1365,92 +1358,59 @@ class OrderTaxDetailCore extends ObjectModel
     }
 
     /**
-     * After fresh-computing tourism tax for a scope that had no prior rows (e.g. config was off at
-     * order time), fold the newly-applied total into the order's own totals — recomputeInclusivePrice()
-     * (called inside saveTourismTax()) only syncs order_detail/htl_booking_detail/service_product_order_detail,
-     * never orders/order_invoice.
+     * Recompute the tax-inclusive prices of a booking's room and attached service lines (the
+     * exemption marker decides whether their tourism tax counts), then the order and invoice totals.
      *
-     * @param string $scopeColumn  self::SCOPE_COLUMN_ROOM or self::SCOPE_COLUMN_SERVICE
-     * @param int    $scopeValue
-     * @param int    $idOrder
+     * @param int $idHtlBooking
      * @return void
      */
-    protected static function adjustOrderTotalsForNewRows($scopeColumn, $scopeValue, $idOrder)
-    {
-        $appliedTotal = self::getScopedTotal($scopeColumn, $scopeValue);
-        self::adjustOrderAndInvoiceTotals($idOrder, $appliedTotal);
-    }
-
-    /**
-     * Sum the room's own tax + every attached service line's tax and apply that whole delta once —
-     * used on exemptBooking()/applyBooking() to move the booking's tourism tax in or out of the
-     * denormalized display totals in one pass, rather than per-row.
-     *
-     * @param int  $idHtlBooking
-     * @param bool $nowIncluded  true = restoring (apply), false = removing (exempt)
-     * @return void
-     */
-    protected static function syncDenormalizedTotalsForBooking($idHtlBooking, $nowIncluded)
+    protected static function syncDenormalizedTotalsForBooking($idHtlBooking)
     {
         $idHtlBooking = (int) $idHtlBooking;
         $booking = new HotelBookingDetail($idHtlBooking);
         if (!Validate::isLoadedObject($booking)) {
             return;
         }
-        $totalDelta = 0.0;
 
-        $roomTotal = self::getScopedTotal(self::SCOPE_COLUMN_ROOM, $idHtlBooking);
-        if ($roomTotal) {
-            $prev = $nowIncluded ? 0.0 : $roomTotal;
-            $new = $nowIncluded ? $roomTotal : 0.0;
+        if (self::getScopedTotal(self::SCOPE_COLUMN_ROOM, $idHtlBooking)) {
             self::recomputeInclusivePrice((int) $booking->id_order_detail, $idHtlBooking, 0);
-            $totalDelta += ($new - $prev);
         }
 
         foreach (ServiceProductOrderDetail::getActiveIdsByHtlBookingDetail($idHtlBooking) as $idServiceLine) {
-            $serviceTotal = self::getScopedTotal(self::SCOPE_COLUMN_SERVICE, $idServiceLine);
-            if (!$serviceTotal) {
+            if (!self::getScopedTotal(self::SCOPE_COLUMN_SERVICE, $idServiceLine)) {
                 continue;
             }
             $serviceLine = new ServiceProductOrderDetail($idServiceLine);
             if (!Validate::isLoadedObject($serviceLine)) {
                 continue;
             }
-            $prev = $nowIncluded ? 0.0 : $serviceTotal;
-            $new = $nowIncluded ? $serviceTotal : 0.0;
             self::recomputeInclusivePrice((int) $serviceLine->id_order_detail, 0, $idServiceLine);
-            $totalDelta += ($new - $prev);
         }
 
-        self::adjustOrderAndInvoiceTotals((int) $booking->id_order, $totalDelta);
+        self::syncOrderAndInvoiceTotals((int) $booking->id_order);
     }
 
     /**
-     * Apply an applied-tourism-tax delta to both the order's own totals and every invoice already generated for it.
+     * Set the order totals and the totals of its invoices from the order lines, as the other order
+     * edits do, so the order total and the due amount always follow the tourism tax applied or exempted.
      *
-     * @param int   $idOrder
-     * @param float $delta  Signed — positive when restoring/adding tax, negative when exempting it
+     * @param int $idOrder
+     * @return void
      */
-    protected static function adjustOrderAndInvoiceTotals($idOrder, $delta)
+    protected static function syncOrderAndInvoiceTotals($idOrder)
     {
-        $delta = (float) $delta;
-        if (!$delta) {
+        $order = new Order((int) $idOrder);
+        if (!Validate::isLoadedObject($order)) {
             return;
         }
 
-        $idOrder = (int) $idOrder;
-        Db::getInstance()->execute(
-            'UPDATE `' . _DB_PREFIX_ . 'orders`
-             SET `total_paid_tax_incl` = GREATEST(0, `total_paid_tax_incl` + ' . $delta . '),
-                 `total_paid_tax_excl` = GREATEST(0, `total_paid_tax_excl` + ' . $delta . '),
-                 `total_paid` = GREATEST(0, `total_paid` + ' . $delta . ')
-             WHERE `id_order` = ' . $idOrder
-        );
-        Db::getInstance()->execute(
-            'UPDATE `' . _DB_PREFIX_ . 'order_invoice`
-             SET `total_paid_tax_incl` = GREATEST(0, `total_paid_tax_incl` + ' . $delta . '),
-                 `total_paid_tax_excl` = GREATEST(0, `total_paid_tax_excl` + ' . $delta . ')
-             WHERE `id_order` = ' . $idOrder
-        );
+        $order->total_paid = Tools::ps_round($order->getOrderTotal(), _PS_PRICE_COMPUTE_PRECISION_);
+        $order->total_paid_tax_incl = $order->total_paid;
+        $order->total_paid_tax_excl = Tools::ps_round($order->getOrderTotal(false), _PS_PRICE_COMPUTE_PRECISION_);
+        $order->update();
+
+        foreach ($order->getInvoicesCollection() as $orderInvoice) {
+            $orderInvoice->recomputeTotalsFromLines();
+        }
     }
 }

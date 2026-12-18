@@ -2711,6 +2711,8 @@ class AdminOrdersControllerCore extends AdminController
                         if (isset($order_invoice) && $order_invoice->id) {
                             $order_invoice->recomputeTotalsFromLines();
                         }
+
+                        $this->sendChangedNotification($order);
                     }
 
                     Tools::redirectAdmin(self::$currentIndex.'&id_order='.$order->id.'&vieworder&conf=4&token='.$this->token);
@@ -2891,6 +2893,7 @@ class AdminOrdersControllerCore extends AdminController
                         }
 
                         if ($res) {
+                            $this->sendChangedNotification($order);
                             Tools::redirectAdmin(self::$currentIndex.'&id_order='.$order->id.'&vieworder&conf=4&token='.$this->token);
                         } else {
                             $this->errors[] = Tools::displayError('An error occurred during the OrderCartRule creation');
@@ -6245,49 +6248,25 @@ class AdminOrdersControllerCore extends AdminController
             $order = new Order(Tools::getValue('id_order'));
         }
 
-        $this->updateOrderStatusOnOrderChange($order);
+        // set the order status according to the refund state, due amount and overbooked rooms of the changed order
+        $order->syncOrderStatus(false);
 
-        // load updated object
-        $order = new Order(Tools::getValue('id_order'));
+        // load updated object (not every request of an order change posts id_order)
+        $order = new Order((int) $order->id);
 
         Hook::exec('actionOrderEdited', array('order' => $order));
     }
 
     /**
      * This function is called to manage order status when order is changed
+     *
+     * @deprecated since 1.8.1 use Order::syncOrderStatus() instead
      */
     public function updateOrderStatusOnOrderChange($objOrder)
     {
-        // If order is completely refunded or cancelled then change the order state
-        if ($objOrder->getOrderCompleteRefundStatus()) {
-            $objOrder->syncRefundStatus(false);
-        } else {
-            $currentOrderState = $objOrder->getCurrentOrderState();
-            if ($currentOrderState->paid == 1) {                 
-                // calculate due amount
-                $dueAmount = $objOrder->total_paid_tax_incl - $objOrder->total_paid_real;
-                if ($dueAmount > 0) {
-                    $psOsPartialPaymentAccepted = Configuration::get('PS_OS_PARTIAL_PAYMENT_ACCEPTED');
-                    $psOSPaymentComplete = Configuration::get('PS_OS_PAYMENT_ACCEPTED');
+        Tools::displayAsDeprecated();
 
-                    if ($objOrder->total_paid_real == 0) {
-                        $targetState = Configuration::get('PS_OS_AWAITING_PAYMENT');
-                    } elseif ($currentOrderState->id != $psOsPartialPaymentAccepted) {
-                        $targetState = $psOsPartialPaymentAccepted;
-                    }
-                    $objOrderHistory = new OrderHistory();
-                    $objOrderHistory->id_order = $objOrder->id;
-                    $objOrderHistory->id_employee = (int) $this->context->employee->id;
-                    $useExistingPayment = false;
-                    if (!$objOrder->hasInvoice()) {
-                        $useExistingPayment = true;
-                    }
-
-                    $objOrderHistory->changeIdOrderState($targetState, $objOrder, $useExistingPayment);
-                    $objOrderHistory->add();
-                }
-            }
-        }
+        $objOrder->syncOrderStatus(false);
     }
 
     public function ajaxProcessLoadProductInformation()
@@ -8964,6 +8943,10 @@ class AdminOrdersControllerCore extends AdminController
                     if (isset($objOrderInvoice) && $objOrderInvoice->id) {
                         $objOrderInvoice->recomputeTotalsFromLines();
                     }
+
+                    if ($res) {
+                        $this->sendChangedNotification($order);
+                    }
                 }
                 if ($res) {
                     $response['service_panel']= $servicesBlock = $this->processRenderServicesPanel(
@@ -9257,7 +9240,11 @@ class AdminOrdersControllerCore extends AdminController
                             // status alone, independent of whether the underlying refund
                             // request has actually been approved yet
                             $order = new Order($order->id);
-                            $order->syncRefundStatus();
+                            if (!$order->syncRefundStatus()) {
+                                // the order is not completely No-show/Cancelled, the room may have been
+                                // the overbooked one, so set the status according to the remaining rooms
+                                $order->syncPaymentStatus();
+                            }
                         }
                         $success = $statusChanged;
                     } else {
@@ -9433,6 +9420,8 @@ class AdminOrdersControllerCore extends AdminController
                 OrderTaxDetail::applyForOrder($idOrder, $idEmployee, $autoMsgLabel, $idsHtlBooking, $idsServiceProductOrderDetail),
                 $messagesByResult
             );
+            // the order total has changed, so the order status must follow the new due amount
+            $this->sendChangedNotification(new Order($idOrder));
         }
 
         die(Tools::jsonEncode(array(
@@ -9478,6 +9467,8 @@ class AdminOrdersControllerCore extends AdminController
                 OrderTaxDetail::exemptForOrder($idOrder, $idEmployee, $note, $autoMsgLabel, $remarkLabel, $idsHtlBooking, $idsServiceProductOrderDetail),
                 $messagesByResult
             );
+            // the order total has changed, so the order status must follow the new due amount
+            $this->sendChangedNotification(new Order($idOrder));
         }
 
         die(Tools::jsonEncode(array(
