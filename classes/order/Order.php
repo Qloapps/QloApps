@@ -1933,8 +1933,8 @@ class OrderCore extends ObjectModel
      * - the order has an overbooked room: Overbooking Not paid / Partial / Paid;
      * - no overbooked room and the order is in a remote payment status: Awaiting remote payment /
      *   Partial payment accepted / Remote payment accepted;
-     * - no overbooked room and the order is in an overbooking status: the group the order was in before it
-     *   was overbooked (remote payment or normal);
+     * - no overbooked room and the order is in an overbooking status or in Partial payment accepted (used by
+     *   the remote payment and the normal groups): the last remote payment or normal group of the order history;
      * - otherwise: Awaiting payment / Partial payment accepted / Payment accepted.
      * Orders in Processing in progress are kept as they are until some payment is received.
      * Orders in any other status (refunded, cancelled, no-show, error etc.) are left untouched, unless
@@ -1965,15 +1965,19 @@ class OrderCore extends ObjectModel
                 OrderState::PAYMENT_LEVEL_COMPLETE => (int) Configuration::get('PS_OS_REMOTE_PAYMENT_ACCEPTED'),
             ),
         );
-        // payment status group of each status (Partial payment accepted is shared and counts as normal)
+        // payment status group of each status; a status of more than one group (Partial payment accepted is used
+        // by the normal and the remote payment groups) has no group of its own, its group is found from the history
         $groupByStatus = array();
+        $sharedStatuses = array();
         foreach ($statusGroups as $idGroup => $statusGroup) {
             foreach ($statusGroup as $idOrderState) {
-                if (!isset($groupByStatus[$idOrderState])) {
-                    $groupByStatus[$idOrderState] = $idGroup;
+                if (isset($groupByStatus[$idOrderState]) && $groupByStatus[$idOrderState] != $idGroup) {
+                    $sharedStatuses[$idOrderState] = $idOrderState;
                 }
+                $groupByStatus[$idOrderState] = $idGroup;
             }
         }
+        $groupByStatus = array_diff_key($groupByStatus, $sharedStatuses);
 
         // getTotalPaid() rounds to 2 decimals, so use total_paid_real to compare at the configured precision
         $totalPaid = Tools::ps_round($this->total_paid_real, _PS_PRICE_COMPUTE_PRECISION_);
@@ -1984,7 +1988,7 @@ class OrderCore extends ObjectModel
                 return false;
             }
             $currentGroup = OrderState::PAYMENT_STATUS_GROUP_NORMAL;
-        } elseif (!$currentGroup) {
+        } elseif (!$currentGroup && !isset($sharedStatuses[(int) $this->current_state])) {
             // Only payment related statuses are synced, any other status is left untouched unless asked
             if (!$syncAnyStatus) {
                 return false;
@@ -1995,10 +1999,10 @@ class OrderCore extends ObjectModel
         $objHotelBookingDetail = new HotelBookingDetail();
         if ($objHotelBookingDetail->getOverbookedRooms((int) $this->id, 0, '', '', 0, 1)) {
             $idGroup = OrderState::PAYMENT_STATUS_GROUP_OVERBOOKING;
-        } elseif ($currentGroup == OrderState::PAYMENT_STATUS_GROUP_OVERBOOKING) {
-            // no overbooked room left: back to the group the order was in before its last overbooking status
+        } elseif (!$currentGroup || $currentGroup == OrderState::PAYMENT_STATUS_GROUP_OVERBOOKING) {
+            // the order is in a shared status, or in an overbooking status with no overbooked room left: the group is
+            // the last remote or normal payment group of its history (normal if there is none)
             $idGroup = OrderState::PAYMENT_STATUS_GROUP_NORMAL;
-            $previousGroup = 0;
             $history = Db::getInstance()->executeS(
                 'SELECT `id_order_state` FROM `'._DB_PREFIX_.'order_history`
                 WHERE `id_order` = '.(int) $this->id.'
@@ -2006,12 +2010,11 @@ class OrderCore extends ObjectModel
             );
             foreach ((array) $history as $row) {
                 $historyGroup = isset($groupByStatus[(int) $row['id_order_state']]) ? $groupByStatus[(int) $row['id_order_state']] : 0;
-                if ($historyGroup == OrderState::PAYMENT_STATUS_GROUP_OVERBOOKING
-                    && $previousGroup != OrderState::PAYMENT_STATUS_GROUP_OVERBOOKING
+                if ($historyGroup == OrderState::PAYMENT_STATUS_GROUP_NORMAL
+                    || $historyGroup == OrderState::PAYMENT_STATUS_GROUP_REMOTE
                 ) {
-                    $idGroup = ($previousGroup == OrderState::PAYMENT_STATUS_GROUP_REMOTE) ? OrderState::PAYMENT_STATUS_GROUP_REMOTE : OrderState::PAYMENT_STATUS_GROUP_NORMAL;
+                    $idGroup = $historyGroup;
                 }
-                $previousGroup = $historyGroup;
             }
         } else {
             $idGroup = $currentGroup;
