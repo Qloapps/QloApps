@@ -1275,13 +1275,17 @@ abstract class PaymentModuleCore extends Module
                         PrestaShopLogger::addLog('PaymentModule::validateOrder - Order Status is about to be added', 1, null, 'Cart', (int)$id_cart, true);
                     }
 
+                    // Status of this order: starts from the status given for the cart and is changed below for this order only
+                    // (overbooked rooms), so that the other orders of the cart keep the status given for the cart
+                    $idOrderState = (int) $id_order_state;
+
                     // Set the order status
                     $new_history = new OrderHistory();
                     $new_history->id_order = (int)$order->id;
-                    $new_history->changeIdOrderState((int)$id_order_state, $order, true);
+                    $new_history->changeIdOrderState((int)$idOrderState, $order, true);
 
                     // Emails regarding awaiting payment should not be sent to customers if the payment amount in the order is 0.
-                    $sendOrderStatusMail = (($id_order_state == Configuration::get('PS_OS_AWAITING_REMOTE_PAYMENT') || $id_order_state == Configuration::get('PS_OS_AWAITING_PAYMENT')) && $order->total_paid > 0) ? true : false;
+                    $sendOrderStatusMail = (($idOrderState == Configuration::get('PS_OS_AWAITING_REMOTE_PAYMENT') || $idOrderState == Configuration::get('PS_OS_AWAITING_PAYMENT')) && $order->total_paid > 0) ? true : false;
 
                     if ($send_mails && $sendOrderStatusMail) {
                         $new_history->addWithemail(true, $extra_vars);
@@ -1307,22 +1311,22 @@ abstract class PaymentModuleCore extends Module
 
                         // set order status after all conditions checks
                         if ($cancelOrder) {
-                            $id_order_state = Configuration::get('PS_OS_CANCELED');
+                            $idOrderState = Configuration::get('PS_OS_CANCELED');
                         } else {
                             if ($order->valid) {
                                 if ($order->is_advance_payment && $order->advance_paid_amount < $order->total_paid_tax_incl) {
-                                    $id_order_state = Configuration::get('PS_OS_OVERBOOKING_PARTIAL_PAID');
+                                    $idOrderState = Configuration::get('PS_OS_OVERBOOKING_PARTIAL_PAID');
                                 } else {
-                                    $id_order_state = Configuration::get('PS_OS_OVERBOOKING_PAID');
+                                    $idOrderState = Configuration::get('PS_OS_OVERBOOKING_PAID');
                                 }
                             } else {
-                                $id_order_state = Configuration::get('PS_OS_OVERBOOKING_UNPAID');
+                                $idOrderState = Configuration::get('PS_OS_OVERBOOKING_UNPAID');
                             }
                         }
 
                         $history = new OrderHistory();
                         $history->id_order = (int)$order->id;
-                        $history->changeIdOrderState($id_order_state, $order, true);
+                        $history->changeIdOrderState($idOrderState, $order, true);
                         if ($send_mails) {
                             $history->addWithemail();
                         } else {
@@ -1336,8 +1340,8 @@ abstract class PaymentModuleCore extends Module
                     $order = new Order((int)$order->id);
 
                     // Send an e-mail to customer (one order = one email)
-                    if ($id_order_state != Configuration::get('PS_OS_ERROR')
-                        && $id_order_state != Configuration::get('PS_OS_CANCELED')
+                    if ($idOrderState != Configuration::get('PS_OS_ERROR')
+                        && $idOrderState != Configuration::get('PS_OS_CANCELED')
                         && $this->context->customer->id
                         && $send_mails
                     ) {
@@ -1507,12 +1511,12 @@ abstract class PaymentModuleCore extends Module
                             PrestaShopLogger::addLog('PaymentModule::validateOrder - Mail is about to be sent', 1, null, 'Cart', (int)$id_cart, true);
                         }
 
-                        $orderStatusObj = new OrderState((int)$id_order_state, (int)$this->context->language->id);
+                        $orderStatusObj = new OrderState((int)$idOrderState, (int)$this->context->language->id);
                         $data['{order_status}'] = $orderStatusObj->name;
                         $data['{order_status_color}'] = $orderStatusObj->color;
                         // Send order confirmation/overbooking mails to the reciepients according to the order mail configuration
                         $overBookingStates = OrderState::getOverBookingStates();
-                        $isOverBookingStatus = in_array($id_order_state, $overBookingStates);
+                        $isOverBookingStatus = in_array($idOrderState, $overBookingStates);
                         if (Configuration::get('PS_ORDER_CONF_MAIL_TO_CUSTOMER')){
                             // order_header_line tpl for using on different emails as per conditions for hotel or not hotel orders
                             $headerLineParams = array('hotel_name' => $hotelName, 'has_room_bookings' => $cart_booking_data['cart_htl_data']);
