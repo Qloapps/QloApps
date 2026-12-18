@@ -252,14 +252,8 @@ class HotelBookingDetail extends ObjectModel
         $result = parent::update($null_values);
 
         // if automatic overbooking resolution is enabled
-        if (Configuration::get('PS_OVERBOOKING_AUTO_RESOLVE')) {
-            if ($this->is_back_order == 0 && (
-                $this->id_status == self::STATUS_CANCELLED
-                || $this->id_status == self::STATUS_NO_SHOW
-                || (new OrderReturn())->getRefundedAmount($this->id_order, 0, $this->id) > 0
-            )) {
-                $this->resolveOverBookings();
-            }
+        if (Configuration::get('PS_OVERBOOKING_AUTO_RESOLVE') && $this->is_back_order == 0) {
+            $this->resolveOverBookings();
         }
 
         return $result;
@@ -1950,7 +1944,7 @@ class HotelBookingDetail extends ObjectModel
 
             return false;
         }
- 
+
         $availableRooms = array();
         $availableRoomTypes = array();
         foreach ($searchRoomsInfo['rm_data'] as $roomTypeInfo) {
@@ -3886,75 +3880,88 @@ class HotelBookingDetail extends ObjectModel
     // Overbookings resolution will only be done if all overbookings are getting resolved in the order
     public function resolveOverBookings($idHotelBooking = 0)
     {
-        $result = false;
-
-        $overBookedOrders = array();
-        if ($idHotelBooking) {
-            if (Validate::isLoadedObject($objHtlBookingDetail = new HotelBookingDetail($idHotelBooking))) {
-                $overBookedOrders = array($objHtlBookingDetail->id_order);
-            }
-        } else {
-            $overBookedOrders = $this->getOverBookedOrders(1);
+        // The rooms resolved below are saved with update(), which runs this function again: skip that run, the run
+        // in progress already goes through all the overbooked rooms (resolving a room only takes a room, it never
+        // frees one, so the nested run would find nothing more)
+        static $running = false;
+        if ($running) {
+            return false;
         }
+        $running = true;
 
-        if ($overBookedOrders) {
-            foreach ($overBookedOrders as $idOrder) {
-                // get all overbooked rooms in the order so that we can decide status of the order after overbooking resolved
-                $overBookedRooms = $this->getOverbookedRooms($idOrder);
-                $totalOverBookedInOrder = count($overBookedRooms);
+        try {
+            $result = false;
 
-                // if request for specific booking resolve
-                if ($idHotelBooking) {
-                    $overBookedRooms = array((array)($objHtlBookingDetail));
+            $overBookedOrders = array();
+            if ($idHotelBooking) {
+                if (Validate::isLoadedObject($objHtlBookingDetail = new HotelBookingDetail($idHotelBooking))) {
+                    $overBookedOrders = array($objHtlBookingDetail->id_order);
                 }
+            } else {
+                $overBookedOrders = $this->getOverBookedOrders(1);
+            }
 
-                if ($overBookedRooms) {
-                    $resolvableOverbookings = array();
-                    foreach($overBookedRooms as $roomBooking) {
-                        $params = array(
-                            'idHotel' => $roomBooking['id_hotel'],
-                            'dateFrom' => $roomBooking['date_from'],
-                            'dateTo' => $roomBooking['date_to'],
-                            'idRoomType' => $roomBooking['id_product'],
-                            'searchOccupancy' => 0,
-                            'allowedIdRoomTypes' => implode(",", array($roomBooking['id_product']))
-                        );
+            if ($overBookedOrders) {
+                foreach ($overBookedOrders as $idOrder) {
+                    // get all overbooked rooms in the order so that we can decide status of the order after overbooking resolved
+                    $overBookedRooms = $this->getOverbookedRooms($idOrder);
+                    $totalOverBookedInOrder = count($overBookedRooms);
 
-                        if ($availableRooms = $this->getSearchAvailableRooms($params)) {
-                            if (isset($availableRooms['availableRoomTypes']['roomTypes'][$roomBooking['id_product']]['rooms'])
-                                && $availableRooms['availableRoomTypes']['roomTypes'][$roomBooking['id_product']]['rooms']
-                            ) {
-                                $availableRoomsInfo = $availableRooms['availableRoomTypes']['roomTypes'][$roomBooking['id_product']]['rooms'];
-                                if ($roomIdsAvailable = array_column($availableRoomsInfo, 'id_room')) {
-                                    // If room is still there in the available rooms list then we can resolve its overbooking
-                                    if (in_array($roomBooking['id_room'], $roomIdsAvailable)) {
-                                        $resolvableOverbookings[] = $roomBooking['id'];
+                    // if request for specific booking resolve
+                    if ($idHotelBooking) {
+                        $overBookedRooms = array((array)($objHtlBookingDetail));
+                    }
+
+                    if ($overBookedRooms) {
+                        $resolvableOverbookings = array();
+                        foreach($overBookedRooms as $roomBooking) {
+                            $params = array(
+                                'idHotel' => $roomBooking['id_hotel'],
+                                'dateFrom' => $roomBooking['date_from'],
+                                'dateTo' => $roomBooking['date_to'],
+                                'idRoomType' => $roomBooking['id_product'],
+                                'searchOccupancy' => 0,
+                                'allowedIdRoomTypes' => implode(",", array($roomBooking['id_product']))
+                            );
+
+                            if ($availableRooms = $this->getSearchAvailableRooms($params)) {
+                                if (isset($availableRooms['availableRoomTypes']['roomTypes'][$roomBooking['id_product']]['rooms'])
+                                    && $availableRooms['availableRoomTypes']['roomTypes'][$roomBooking['id_product']]['rooms']
+                                ) {
+                                    $availableRoomsInfo = $availableRooms['availableRoomTypes']['roomTypes'][$roomBooking['id_product']]['rooms'];
+                                    if ($roomIdsAvailable = array_column($availableRoomsInfo, 'id_room')) {
+                                        // If room is still there in the available rooms list then we can resolve its overbooking
+                                        if (in_array($roomBooking['id_room'], $roomIdsAvailable)) {
+                                            $resolvableOverbookings[] = $roomBooking['id'];
+                                        }
                                     }
                                 }
                             }
                         }
-                    }
 
-                    // if request for specific booking Or all overbooked rooms are resolved then resolve the overbooking by setting is_back_order to 0
-                    if ($idHotelBooking || (count($resolvableOverbookings) == $totalOverBookedInOrder)) {
-                        foreach ($resolvableOverbookings as $idHtlBookingDtl) {
-                            $objBookingDetail = new HotelBookingDetail($idHtlBookingDtl);
-                            $objBookingDetail->is_back_order = 0;
-                            $objBookingDetail->update();
+                        // if request for specific booking Or all overbooked rooms are resolved then resolve the overbooking by setting is_back_order to 0
+                        if ($idHotelBooking || (count($resolvableOverbookings) == $totalOverBookedInOrder)) {
+                            foreach ($resolvableOverbookings as $idHtlBookingDtl) {
+                                $objBookingDetail = new HotelBookingDetail($idHtlBookingDtl);
+                                $objBookingDetail->is_back_order = 0;
+                                $objBookingDetail->update();
 
-                            $result = true;
-                        }
+                                $result = true;
+                            }
 
-                        // set the order status according to the overbooked rooms still left in the order
-                        if ($resolvableOverbookings && Validate::isLoadedObject($objOrder = new Order($idOrder))) {
-                            $objOrder->syncOrderStatus();
+                            // set the order status according to the overbooked rooms still left in the order
+                            if ($resolvableOverbookings && Validate::isLoadedObject($objOrder = new Order($idOrder))) {
+                                $objOrder->syncOrderStatus();
+                            }
                         }
                     }
                 }
             }
-        }
 
-        return $result;
+            return $result;
+        } finally {
+            $running = false;
+        }
     }
 
     public function add($auto_date = true, $null_values = false)
