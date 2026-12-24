@@ -13,9 +13,9 @@
 
 {$rm_v['num_rm']}
 
-{$rm_v['data_form']|date_format:"%d-%b-%G"}
+{$rm_v['data_form']|date_format:"%d-%b-%Y"}
 
-{$rm_v['data_to']|date_format:"%d-%b-%G"}
+{$rm_v['data_to']|date_format:"%d-%b-%Y"}
 
 {$rm_v['amount_tax_excl']}
 

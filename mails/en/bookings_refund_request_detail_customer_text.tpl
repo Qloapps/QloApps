@@ -19,7 +19,7 @@
 
 {$data_v['num_rooms']}
 
-{$data_v['date_from']|date_format:"%d-%b-%G"} To {$data_v['date_to']|date_format:"%d-%b-%G"}
+{$data_v['date_from']|date_format:"%d-%b-%Y"} To {$data_v['date_to']|date_format:"%d-%b-%Y"}
 
 {/foreach}
 {/if}
