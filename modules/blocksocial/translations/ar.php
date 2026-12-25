@@ -4,7 +4,7 @@ global $_MODULE;
 $_MODULE = array();
 
 $_MODULE['<{blocksocial}prestashop>blocksocial_3c3fcc2aa9705117ce4b589ed5a72853'] = 'كتلة مواقع التواصل الاجتماعي';
-$_MODULE['<{blocksocial}prestashop>blocksocial_094d3ac865853e0be9ba42e80f0f7ee7'] = 'يسمح لك لإضافة معلومات حول حسابات العلامة التجارية الخاصة بك في الشبكات الاجتماعية.';
+$_MODULE['<{blocksocial}prestashop>blocksocial_094d3ac865853e0be9ba42e80f0f7ee7'] = 'يتيح لك إضافة معلومات عن حسابات علامتك التجارية على مواقع التواصل الاجتماعي.';
 $_MODULE['<{blocksocial}prestashop>blocksocial_f4f70727dc34561dfde1a3c529b6205c'] = 'الإعدادات';
 $_MODULE['<{blocksocial}prestashop>blocksocial_76f8961bb8f4bb2b95c07650f30a7e7b'] = 'رابط الفيسبوك';
 $_MODULE['<{blocksocial}prestashop>blocksocial_c162369096f0fe5784f05052ceee6b47'] = 'صفحة معجبين الفيس بوك.';
@@ -34,6 +34,7 @@ $_MODULE['<{blocksocial}prestashop>blocksocial_15db599e0119be476d71bfc1fda72217'
 $_MODULE['<{blocksocial}prestashop>blocksocial_55f015a0c5605702f913536afe70cfb0'] = 'انستغرام';
 $_MODULE['<{blocksocial}prestashop>blocksocial_970cfba66b8380fb97b742e4571356c6'] = 'يوتيوب';
 $_MODULE['<{blocksocial}prestashop>blocksocial_dda8dc38128a8c843ba9f496d6ee7186'] = 'جوجل بلس';
+$_MODULE['<{blocksocial}prestashop>blocksocial_738bc5faa88e6b0fa0e7e3385d7e4ee3'] = 'تابعنا على';
 
 
 return $_MODULE;

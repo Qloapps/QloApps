@@ -22,6 +22,16 @@ $_MODULE['<{blockuserinfo}prestashop>nav_4b877ba8588b19f1b278510bf2b57ebb'] = '�
 $_MODULE['<{blockuserinfo}prestashop>nav_c87aacf5673fada1108c9f809d354311'] = 'تسجيل خروج';
 $_MODULE['<{blockuserinfo}prestashop>nav_d4151a9a3959bdd43690735737034f27'] = 'تسجيل الدخول إلى حسابك';
 $_MODULE['<{blockuserinfo}prestashop>nav_b6d4223e60986fa4c9af77ee5f7149c5'] = 'تسجيل الدخول';
+$_MODULE['<{blockuserinfo}prestashop>nav_9b945efebb006547a94415eadaa12921'] = 'الحساب';
+$_MODULE['<{blockuserinfo}prestashop>nav_a35529bfcfdfab2dc01946af64cd2ce4'] = 'الحجوزات';
+$_MODULE['<{blockuserinfo}prestashop>nav_0323de4f66a1700e2173e9bcdce02715'] = 'تسجيل الخروج';
+$_MODULE['<{blockuserinfo}prestashop>nav-xs_a35529bfcfdfab2dc01946af64cd2ce4'] = 'الحجوزات';
+$_MODULE['<{blockuserinfo}prestashop>nav-xs_2cbfb6731610056e1d0aaacde07096c1'] = 'مشاهدة الحساب الخاص بك';
+$_MODULE['<{blockuserinfo}prestashop>nav-xs_802ae618edcbffbf50f9a0a69d358452'] = 'إعدادات الحساب';
+$_MODULE['<{blockuserinfo}prestashop>nav-xs_4b877ba8588b19f1b278510bf2b57ebb'] = 'تسجيل الخروج';
+$_MODULE['<{blockuserinfo}prestashop>nav-xs_375e08625a2c38089b9e3a60f0e68325'] = 'تسجيل الخروج';
+$_MODULE['<{blockuserinfo}prestashop>nav-xs_d4151a9a3959bdd43690735737034f27'] = 'تسجيل الدخول إلى حسابك';
+$_MODULE['<{blockuserinfo}prestashop>nav-xs_b6d4223e60986fa4c9af77ee5f7149c5'] = 'تسجيل الدخول';
 
 
 return $_MODULE;
